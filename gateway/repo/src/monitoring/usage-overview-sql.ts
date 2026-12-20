@@ -90,7 +90,9 @@ facts AS MATERIALIZED (
 authorized AS MATERIALIZED (
   SELECT
     facts.*,
-    COALESCE(api_keys.user_id, settings.unattributed_user_id) AS user_id,
+    -- node:sqlite binds JS number parameters as REAL; cast the unattributed
+    -- fallback to INTEGER so CAST(user_id AS TEXT) renders '0' rather than '0.0'.
+    COALESCE(api_keys.user_id, CAST(settings.unattributed_user_id AS INTEGER)) AS user_id,
     CASE WHEN api_keys.user_id = settings.actor_user_id THEN 1 ELSE 0 END AS owned,
     CASE
       WHEN facts.upstream IS NULL THEN settings.no_upstream_value
@@ -101,7 +103,7 @@ authorized AS MATERIALIZED (
   CROSS JOIN settings
   LEFT JOIN api_keys ON api_keys.id = facts.key_id
   WHERE settings.is_admin = 1
-    OR COALESCE(api_keys.user_id, settings.unattributed_user_id) IN (
+    OR COALESCE(api_keys.user_id, CAST(settings.unattributed_user_id AS INTEGER)) IN (
       SELECT CAST(value AS INTEGER) FROM json_each(settings.visible_users_json)
     )
     OR facts.upstream IN (SELECT CAST(value AS TEXT) FROM json_each(settings.visible_upstreams_json))

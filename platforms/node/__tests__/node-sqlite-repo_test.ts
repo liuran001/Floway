@@ -153,3 +153,42 @@ test('repository JSON codecs round-trip upstream, alias, and OpenAI Responses st
   assertEquals((await repo.modelAliases.getById('alias_node'))?.announcedMetadata, { limits: { max_output_tokens: 4096 } });
   assertEquals((await repo.openaiResponsesSnapshots.lookup('key_node', 'resp_node', 0))?.itemIds, ['msg-a', 'msg-b']);
 }));
+
+test('usage overview renders unattributed userId group as integer "0" under node:sqlite', () => withRepo(async repo => {
+  await seedKey(repo);
+  await repo.usage.record({
+    keyId: 'key_node',
+    model: 'node-model',
+    upstream: 'up_node',
+    hour: '2026-12-20T10',
+    pricingSelector: {},
+    requests: 2,
+    metrics: [{ metric: 'input_tokens', quantity: '100', unitPrice: '0.000001' }],
+  });
+  await repo.usage.record({
+    keyId: 'orphan_deleted_key',
+    model: 'node-model',
+    upstream: null,
+    hour: '2026-12-20T10',
+    pricingSelector: {},
+    requests: 3,
+    metrics: [{ metric: 'input_tokens', quantity: '200', unitPrice: '0.000001' }],
+  });
+
+  const [bucket] = await repo.usage.queryOverview({
+    actorUserId: 1,
+    isAdmin: true,
+    visibleUserIds: [],
+    visibleUpstreams: [],
+    start: '2026-12-20T10',
+    end: '2026-12-20T11',
+    ownedKeysOnly: false,
+    filters: { keyIds: [], userIds: [], models: [], upstreams: [] },
+    bucket: { origin: '2026-12-20T10', hours: 1 },
+    hourlyBuckets: [],
+  });
+
+  assertEquals(bucket?.dimensionValues.userIds, [0, 1]);
+  assertEquals(bucket?.axes.userId.map(row => row.group), ['0', '1']);
+  assertEquals(bucket?.axes.userId.map(row => row.requests), [3, 2]);
+}));

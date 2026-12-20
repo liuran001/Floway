@@ -6,6 +6,7 @@ import {
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
+
 import type {
   passkeyAuthOptionsBody,
   passkeyAuthVerifyBody,
@@ -14,7 +15,7 @@ import type {
   totpEnableBody,
 } from '../schemas.ts';
 import { verifyPassword } from '../shared/passwords.ts';
-import { issueSessionResponse } from './session.ts';
+import { completeLoginResponse } from './session.ts';
 import {
   generateRecoveryCodes,
   generateTotpSecret,
@@ -24,13 +25,13 @@ import {
   verifyTotpCode,
 } from './totp.ts';
 import { getRepo, type User } from '@floway-dev/gateway-repo';
-import { getEnvOptional } from '@floway-dev/platform';
 import {
   sessionIdFromContext,
   userFromContext,
   type AuthedContext,
   type CtxWithJson,
 } from '@floway-dev/gateway-runtime';
+import { getEnvOptional } from '@floway-dev/platform';
 
 const randomToken = (): string => {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -133,7 +134,7 @@ export const totpEnable = async (c: CtxWithJson<typeof totpEnableBody>) => {
   const recoveryCodes = generateRecoveryCodes();
   const hashes = await Promise.all(recoveryCodes.map(hashRecoveryCode));
   await repo.userRecoveryCodes.replaceForUser(user.id, hashes, now);
-  await repo.userTotp.save({ ...totp, confirmedAt: now, lastUsedStep: 0 });
+  await repo.userTotp.save({ ...totp, confirmedAt: now, lastUsedStep: verified.step });
   return c.json({ recoveryCodes });
 };
 
@@ -349,10 +350,15 @@ export const passkeyLoginVerify = async (c: CtxWithJson<typeof passkeyAuthVerify
     await repo.authChallenges.delete(body.challengeKey);
     if (!verification.verified) return c.json({ error: 'Passkey could not be verified.' }, 400);
     await repo.userPasskeys.updateCounter(passkey.id, verification.authenticationInfo.newCounter, now.toISOString());
-    return c.json(await issueSessionResponse(user));
+    // A user-verified passkey (biometric/PIN) is hardware-backed MFA; if the
+    // authenticator did not perform user verification and the account has 2FA
+    // enabled, step up to TOTP before issuing the session.
+    return c.json(await completeLoginResponse(user, {
+      skipTwoFactor: verification.authenticationInfo.userVerified,
+      bypassPasswordChange: true,
+    }));
   } catch (error) {
     await repo.authChallenges.delete(body.challengeKey);
     return c.json({ error: error instanceof Error ? error.message : 'Passkey verification failed.' }, 400);
   }
 };
-

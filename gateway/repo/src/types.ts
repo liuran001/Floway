@@ -152,17 +152,32 @@ export interface AuthChallenge {
 
 export interface UserTotpRepo {
   get(userId: number): Promise<UserTotp | null>;
+  listAll(): Promise<UserTotp[]>;
   save(totp: UserTotp): Promise<void>;
   delete(userId: number): Promise<void>;
   deleteAll(): Promise<void>;
 }
 
+export interface UserRecoveryCodeInput {
+  userId: number;
+  codeHash: string;
+  usedAt: string | null;
+  createdAt: string;
+}
+
 export interface UserRecoveryCodesRepo {
   listByUserId(userId: number): Promise<UserRecoveryCode[]>;
+  listAll(): Promise<UserRecoveryCode[]>;
   replaceForUser(userId: number, codeHashes: readonly string[], createdAt: string): Promise<void>;
+  insert(input: UserRecoveryCodeInput): Promise<UserRecoveryCode>;
   markUsed(id: number, usedAt: string): Promise<boolean>;
   deleteByUserId(userId: number): Promise<void>;
   deleteAll(): Promise<void>;
+}
+
+export interface UserPasskeyRestoreInput extends UserPasskeyInput {
+  lastUsedAt?: string | null;
+  deletedAt?: string | null;
 }
 
 export interface UserPasskeysRepo {
@@ -170,6 +185,7 @@ export interface UserPasskeysRepo {
   findById(id: number): Promise<UserPasskey | null>;
   findByCredentialId(credentialId: string): Promise<UserPasskey | null>;
   create(input: UserPasskeyInput): Promise<UserPasskey>;
+  upsert(input: UserPasskeyRestoreInput): Promise<UserPasskey>;
   updateCounter(id: number, counter: number, lastUsedAt: string): Promise<void>;
   deleteById(userId: number, id: number): Promise<boolean>;
   deleteByUserId(userId: number): Promise<void>;
@@ -181,6 +197,7 @@ export interface AuthChallengesRepo {
   create(challenge: AuthChallenge): Promise<void>;
   get(challengeKey: string, kind: string, now: string): Promise<AuthChallenge | null>;
   consume(challengeKey: string, kind: string, now: string): Promise<AuthChallenge | null>;
+  incrementAttempts(challengeKey: string): Promise<number>;
   delete(challengeKey: string): Promise<void>;
   deleteExpired(now: string): Promise<void>;
   deleteAll(): Promise<void>;
@@ -199,6 +216,7 @@ export interface Session {
   userId: number;
   createdAt: string;
   lastSeenAt: string;
+  bypassPasswordChange?: boolean;
 }
 
 export interface OAuthIdentity {
@@ -356,7 +374,7 @@ export interface AccessRecordsRepo {
 
 export interface SessionsRepo {
   getByIdAndTouch(id: string): Promise<Session | null>;
-  create(userId: number): Promise<Session>;
+  create(userId: number, options?: { bypassPasswordChange?: boolean }): Promise<Session>;
   deleteById(id: string): Promise<boolean>;
   deleteByUserId(userId: number): Promise<number>;
   deleteByUserIdExcept(userId: number, exceptId: string): Promise<number>;

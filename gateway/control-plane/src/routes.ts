@@ -119,6 +119,7 @@ const createDynamicUpstreamActionRoutes = <Registrations extends readonly AnyUps
         subC.set('apiKey', vars.apiKey);
         subC.set('user', vars.user);
         subC.set('sessionId', vars.sessionId);
+        subC.set('sessionBypassPasswordChange', vars.sessionBypassPasswordChange);
         subC.set('authMethod', vars.authMethod);
         subC.set('clientSettings', vars.clientSettings);
         await next();
@@ -163,6 +164,7 @@ const createDynamicUpstreamActionRoutes = <Registrations extends readonly AnyUps
             apiKey: c.get('apiKey'),
             user: c.get('user'),
             sessionId: c.get('sessionId'),
+            sessionBypassPasswordChange: c.get('sessionBypassPasswordChange'),
             authMethod: c.get('authMethod'),
             clientSettings: c.get('clientSettings'),
           });

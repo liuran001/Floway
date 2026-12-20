@@ -46,7 +46,7 @@ describe('cloudflare openaiAudioTranscriptions', () => {
     }, fetcher);
 
     expect(observedUrl).toBe(
-      'https://api.cloudflare.com/client/v4/accounts/acct_123/ai/run/%40cf%2Fopenai%2Fwhisper-large-v3-turbo',
+      'https://api.cloudflare.com/client/v4/accounts/acct_123/ai/run/@cf/openai/whisper-large-v3-turbo',
     );
     expect(observedHeaders?.get('authorization')).toBe('Bearer cf-key');
     expect(observedHeaders?.get('content-type')).toBe('audio/wav');
@@ -96,5 +96,13 @@ describe('cloudflare openaiAudioTranscriptions', () => {
       model,
       payload: { entries: [{ name: 'model', value: 'public-model' }] },
     }, async () => jsonResponse({ result: { text: 'unused' } }))).rejects.toThrow('requires a multipart `file` upload');
+  });
+
+  test('encodes special characters per segment while keeping / and @ intact, and rejects traversal segments', async () => {
+    const { cloudflareRunModelPath } = await import('@floway-dev/upstream-cloudflare-shared');
+    expect(cloudflareRunModelPath('@cf/openai/whisper')).toBe('/run/@cf/openai/whisper');
+    expect(cloudflareRunModelPath('@cf/openai/whisper v3?x=1')).toBe('/run/@cf/openai/whisper%20v3%3Fx%3D1');
+    expect(() => cloudflareRunModelPath('@cf/../secret')).toThrow('Invalid Cloudflare Workers AI model id');
+    expect(() => cloudflareRunModelPath('')).toThrow('Invalid Cloudflare Workers AI model id');
   });
 });

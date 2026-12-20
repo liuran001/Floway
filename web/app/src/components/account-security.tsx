@@ -1,5 +1,6 @@
 import { startRegistration } from '@simplewebauthn/browser';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { encode as encodeQr } from 'uqr';
 
 import {
   deleteOwnPasskey,
@@ -15,6 +16,33 @@ import { useTranslation } from '../i18n/translation';
 import { OutcomeMessageBar } from '@floway-dev/web-ui';
 import { Button, Field, Input, Text } from '@floway-dev/web-winui';
 
+function QrCodeSvg({ value, label }: { readonly value: string; readonly label: string }) {
+  const qr = useMemo(() => encodeQr(value, { ecc: 'M', border: 2 }), [value]);
+  const path = useMemo(() => {
+    const parts: string[] = [];
+    for (let y = 0; y < qr.size; y++) {
+      const row = qr.data[y]!;
+      for (let x = 0; x < qr.size; x++) {
+        if (row[x]) parts.push(`M${x},${y}h1v1h-1z`);
+      }
+    }
+    return parts.join('');
+  }, [qr]);
+
+  return (
+    <svg
+      aria-label={label}
+      className="h-44 w-44 rounded bg-white p-1"
+      role="img"
+      shapeRendering="crispEdges"
+      viewBox={`0 0 ${qr.size} ${qr.size}`}
+    >
+      <rect fill="#ffffff" height={qr.size} width={qr.size} x={0} y={0} />
+      <path d={path} fill="#000000" />
+    </svg>
+  );
+}
+
 export function AccountSecuritySection() {
   const { t } = useTranslation();
   const [security, setSecurity] = useState<SecurityInfo | null>(null);
@@ -23,7 +51,9 @@ export function AccountSecuritySection() {
   const [totpSetup, setTotpSetup] = useState<{ secret: string; otpauthUrl: string } | null>(null);
   const [totpCode, setTotpCode] = useState('');
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [disableMode, setDisableMode] = useState<'code' | 'password'>('code');
   const [disableCode, setDisableCode] = useState('');
+  const [disablePassword, setDisablePassword] = useState('');
   const [showDisable, setShowDisable] = useState(false);
   const [passkeyName, setPasskeyName] = useState('');
 
@@ -37,7 +67,18 @@ export function AccountSecuritySection() {
   };
 
   useEffect(() => {
-    void refresh();
+    let active = true;
+    void getOwnSecurity().then(result => {
+      if (!active) return;
+      if (result.error) {
+        setError(result.error.message);
+        return;
+      }
+      setSecurity(result.data);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const run = async (fn: () => Promise<void>) => {
@@ -77,12 +118,20 @@ export function AccountSecuritySection() {
   });
 
   const confirmTotpDisable = () => run(async () => {
-    const result = await disableTotp({ code: disableCode.trim() });
+    const payload = disableMode === 'password'
+      ? { password: disablePassword }
+      : { code: disableCode.trim() };
+    if ((disableMode === 'password' && disablePassword === '') || (disableMode === 'code' && disableCode.trim() === '')) {
+      setError(t('settings.account.twoFactor.disableInputRequired'));
+      return;
+    }
+    const result = await disableTotp(payload);
     if (result.error) {
       setError(result.error.message);
       return;
     }
     setDisableCode('');
+    setDisablePassword('');
     setShowDisable(false);
     setRecoveryCodes(null);
     await refresh();
@@ -143,10 +192,15 @@ export function AccountSecuritySection() {
         </div>
 
         {totpSetup && (
-          <div className="grid gap-2 border-t border-fui-stroke1 pt-3">
+          <div className="grid gap-3 border-t border-fui-stroke1 pt-3">
             <Text size={200}>{t('settings.account.twoFactor.scanHint')}</Text>
-            <code className="break-all rounded bg-fui-bg2 p-2 text-fui-fg1">{totpSetup.secret}</code>
-            <a className="break-all text-fui-fg2" href={totpSetup.otpauthUrl}>{totpSetup.otpauthUrl}</a>
+            <div className="flex flex-wrap items-center gap-4">
+              <QrCodeSvg label={t('settings.account.twoFactor.qrAlt')} value={totpSetup.otpauthUrl} />
+              <div className="grid flex-1 gap-1.5 min-w-[200px]">
+                <Text size={200} className="text-fui-fg2">{t('settings.account.twoFactor.manualSecret')}</Text>
+                <code className="break-all rounded bg-fui-bg2 p-2 text-fui-fg1">{totpSetup.secret}</code>
+              </div>
+            </div>
             <Field label={t('settings.account.twoFactor.code')}>
               <Input value={totpCode} onChange={(_, data) => setTotpCode(data.value)} autoComplete="one-time-code" />
             </Field>
@@ -166,10 +220,41 @@ export function AccountSecuritySection() {
         )}
 
         {showDisable && security?.totpEnabled && (
-          <div className="grid gap-2 border-t border-fui-stroke1 pt-3">
-            <Field label={t('settings.account.twoFactor.disableCode')}>
-              <Input value={disableCode} onChange={(_, data) => setDisableCode(data.value)} autoComplete="one-time-code" />
-            </Field>
+          <div className="grid gap-3 border-t border-fui-stroke1 pt-3">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                appearance={disableMode === 'code' ? 'primary' : 'secondary'}
+                disabled={busy}
+                onClick={() => setDisableMode('code')}
+                size="small"
+              >
+                {t('settings.account.twoFactor.disableByCode')}
+              </Button>
+              <Button
+                appearance={disableMode === 'password' ? 'primary' : 'secondary'}
+                disabled={busy}
+                onClick={() => setDisableMode('password')}
+                size="small"
+              >
+                {t('settings.account.twoFactor.disableByPassword')}
+              </Button>
+            </div>
+            {disableMode === 'code'
+              ? (
+                  <Field label={t('settings.account.twoFactor.disableCode')}>
+                    <Input value={disableCode} onChange={(_, data) => setDisableCode(data.value)} autoComplete="one-time-code" />
+                  </Field>
+                )
+              : (
+                  <Field label={t('settings.account.twoFactor.disablePassword')}>
+                    <Input
+                      autoComplete="current-password"
+                      onChange={(_, data) => setDisablePassword(data.value)}
+                      type="password"
+                      value={disablePassword}
+                    />
+                  </Field>
+                )}
             <Button disabled={busy} onClick={() => void confirmTotpDisable()}>
               {t('settings.account.twoFactor.confirmDisable')}
             </Button>

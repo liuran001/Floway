@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { redirect, useFetcher, useNavigate } from 'react-router';
 import { z } from 'zod';
@@ -9,10 +9,9 @@ import { getSessionToken } from '../auth/session';
 import { useTranslation } from '../i18n/translation';
 import { useAuthStore } from '../stores/auth-store';
 import type { Route } from './+types/change-password';
-import { OutcomeMessageBar, Panel, SCROLLPORT_FILL_CLASS } from '@floway-dev/web-ui';
+import { Input, OutcomeMessageBar, Panel, SCROLLPORT_FILL_CLASS } from '@floway-dev/web-ui';
 import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
 import { Button, Field } from '@floway-dev/web-winui';
-import { Input } from '@floway-dev/web-ui';
 
 export async function clientLoader() {
   if (!getSessionToken()) throw redirect('/');
@@ -27,6 +26,10 @@ const passwordSchema = z
     currentPassword: z.string().min(1, 'auth.changePassword.required').max(1024, 'common.validation.passwordMax'),
     newPassword: z.string().min(1, 'auth.changePassword.required').max(1024, 'common.validation.passwordMax'),
     confirmPassword: z.string(),
+  })
+  .refine(values => values.newPassword !== values.currentPassword, {
+    message: 'auth.changePassword.sameAsCurrent',
+    path: ['newPassword'],
   })
   .refine(values => values.newPassword === values.confirmPassword, {
     message: 'auth.changePassword.mismatch',
@@ -51,7 +54,8 @@ export default function ChangePassword() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const fetcher = useFetcher<ChangePasswordActionData>();
-  const saving = fetcher.state !== 'idle';
+  const [signingOut, setSigningOut] = useState(false);
+  const saving = fetcher.state !== 'idle' || signingOut;
   const {
     control,
     handleSubmit,
@@ -74,6 +78,19 @@ export default function ChangePassword() {
     void fetcher.submit(values, { method: 'post' });
   };
 
+  const handleSignOut = () => {
+    if (saving) return;
+    setSigningOut(true);
+    void (async () => {
+      try {
+        await useAuthStore.getState().logout();
+        void navigate('/', { replace: true });
+      } finally {
+        setSigningOut(false);
+      }
+    })();
+  };
+
   const error = fetcher.data && !fetcher.data.ok ? fetcher.data.error : null;
 
   return (
@@ -87,7 +104,12 @@ export default function ChangePassword() {
                 {t('auth.changePassword.description')}
               </p>
             </div>
-            <form className="grid gap-5" onSubmit={handleSubmit(submit)}>
+            <form
+              className="grid gap-5"
+              onSubmit={event => {
+                void handleSubmit(submit)(event);
+              }}
+            >
               <Controller
                 control={control}
                 name="currentPassword"
@@ -127,9 +149,14 @@ export default function ChangePassword() {
                   </Field>
                 )}
               />
-              <Button appearance="primary" disabledFocusable={saving} type="submit">
-                {t('auth.changePassword.submit')}
-              </Button>
+              <div className="grid gap-2.5">
+                <Button appearance="primary" disabledFocusable={saving} type="submit">
+                  {t('auth.changePassword.submit')}
+                </Button>
+                <Button appearance="secondary" disabledFocusable={saving} onClick={handleSignOut} type="button">
+                  {t('auth.logout.label')}
+                </Button>
+              </div>
             </form>
             {error && <OutcomeMessageBar>{error}</OutcomeMessageBar>}
           </div>

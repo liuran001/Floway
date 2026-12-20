@@ -1,38 +1,42 @@
 import type { authLoginBody, authLoginTwoFactorBody } from '../schemas.ts';
 import { dummyPasswordHash, hashPassword, isLegacyPasswordHash, verifyPassword } from '../shared/passwords.ts';
-import { verifyRecoveryCode, verifyTotpCode } from './totp.ts';
-import { issueSessionResponse, sessionCapabilities } from './session.ts';
 import { userToSessionWire } from '../users/wire.ts';
+import {
+  completeLoginResponse,
+  issueSessionResponse,
+  MAX_TWO_FACTOR_ATTEMPTS,
+  sessionCapabilities,
+} from './session.ts';
+import { verifyRecoveryCode, verifyTotpCode } from './totp.ts';
 import { getRepo, type User } from '@floway-dev/gateway-repo';
 import {
   apiKeyFromContext,
   authMethodFromContext,
   resolveAuthenticatedAdminKey,
+  sessionBypassPasswordChangeFromContext,
   sessionIdFromContext,
   userFromContext,
   type AuthedContext,
   type CtxWithJson,
 } from '@floway-dev/gateway-runtime';
 
-const randomToken = (): string => {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
-};
+export interface ResolvedLogin {
+  readonly user: User;
+  readonly viaAdminKey: boolean;
+}
 
-export const resolveLoginUser = async (c: CtxWithJson<typeof authLoginBody>): Promise<User | null> => {
+export const resolveLoginUser = async (c: CtxWithJson<typeof authLoginBody>): Promise<ResolvedLogin | null> => {
   const { username, password } = c.req.valid('json');
   const repo = getRepo();
 
   if (username === '') {
     const admin = await resolveAuthenticatedAdminKey(c, repo, password);
-    if (admin?.passwordChangeRequired) {
-      // ADMIN_KEY is an operator credential stronger than the migrated
-      // password; do not lock the operator behind the legacy password gate.
-      const cleared: User = { ...admin, passwordChangeRequired: false };
-      await repo.users.save(cleared);
-      return cleared;
-    }
-    return admin;
+    if (!admin) return null;
+    // ADMIN_KEY is an operator break-glass credential stronger than the
+    // migrated password. Bypass the password-change gate on this session
+    // without mutating users.password_change_required in the database, so a
+    // subsequent username+password sign-in still enforces rotation.
+    return { user: admin, viaAdminKey: true };
   }
 
   const user = await repo.users.findByUsername(username);
@@ -52,31 +56,27 @@ export const resolveLoginUser = async (c: CtxWithJson<typeof authLoginBody>): Pr
       passwordChangeRequired: true,
     };
     await repo.users.save(upgraded);
-    return upgraded;
+    return { user: upgraded, viaAdminKey: false };
   }
-  return user;
+  return { user, viaAdminKey: false };
 };
 
 export const authLogin = async (c: CtxWithJson<typeof authLoginBody>) => {
-  const user = await resolveLoginUser(c);
-  if (!user) return c.json({ error: 'Invalid username or password' }, 401);
-  const repo = getRepo();
-  const totp = await repo.userTotp.get(user.id);
-  if (totp?.confirmedAt) {
-    const now = new Date();
-    const challengeToken = randomToken();
-    await repo.authChallenges.create({
-      challengeKey: challengeToken,
-      kind: 'login-2fa',
-      userId: user.id,
-      payload: JSON.stringify({ userId: user.id }),
-      expiresAt: new Date(now.getTime() + 5 * 60_000).toISOString(),
-      createdAt: now.toISOString(),
-      attempts: 0,
-    });
-    return c.json({ requiresTwoFactor: true, challengeToken });
+  const resolved = await resolveLoginUser(c);
+  if (!resolved) return c.json({ error: 'Invalid username or password' }, 401);
+  return c.json(await completeLoginResponse(resolved.user, {
+    skipTwoFactor: resolved.viaAdminKey,
+    bypassPasswordChange: resolved.viaAdminKey,
+  }));
+};
+
+const parseTwoFactorPayload = (raw: string): { bypassPasswordChange: boolean } => {
+  try {
+    const parsed = JSON.parse(raw) as { bypassPasswordChange?: unknown };
+    return { bypassPasswordChange: parsed.bypassPasswordChange === true };
+  } catch {
+    return { bypassPasswordChange: false };
   }
-  return c.json(await issueSessionResponse(user));
 };
 
 export const authLoginTwoFactor = async (c: CtxWithJson<typeof authLoginTwoFactorBody>) => {
@@ -84,12 +84,14 @@ export const authLoginTwoFactor = async (c: CtxWithJson<typeof authLoginTwoFacto
   const repo = getRepo();
   const now = new Date();
   const challenge = await repo.authChallenges.get(challengeToken, 'login-2fa', now.toISOString());
-  if (!challenge) return c.json({ error: 'Two-factor challenge expired; sign in again.' }, 400);
+  if (!challenge) {
+    return c.json({ error: 'Two-factor challenge expired; sign in again.', code: 'two_factor_challenge_expired' }, 400);
+  }
   const user = await repo.users.getById(challenge.userId ?? 0);
   const totp = user ? await repo.userTotp.get(user.id) : null;
   if (!user || !totp?.confirmedAt) {
     await repo.authChallenges.delete(challengeToken);
-    return c.json({ error: 'Two-factor authentication is not configured.' }, 400);
+    return c.json({ error: 'Two-factor authentication is not configured.', code: 'two_factor_challenge_expired' }, 400);
   }
 
   let verified = false;
@@ -110,9 +112,22 @@ export const authLoginTwoFactor = async (c: CtxWithJson<typeof authLoginTwoFacto
     }
   }
 
+  if (!verified) {
+    const attempts = await repo.authChallenges.incrementAttempts(challengeToken);
+    if (attempts >= MAX_TWO_FACTOR_ATTEMPTS) {
+      await repo.authChallenges.delete(challengeToken);
+      return c.json({ error: 'Too many invalid two-factor attempts; sign in again.', code: 'two_factor_challenge_expired' }, 400);
+    }
+    return c.json({
+      error: 'Invalid two-factor code.',
+      code: 'invalid_two_factor_code',
+      remainingAttempts: MAX_TWO_FACTOR_ATTEMPTS - attempts,
+    }, 400);
+  }
+
   await repo.authChallenges.delete(challengeToken);
-  if (!verified) return c.json({ error: 'Invalid two-factor code.' }, 400);
-  return c.json(await issueSessionResponse(user));
+  const { bypassPasswordChange } = parseTwoFactorPayload(challenge.payload);
+  return c.json(await issueSessionResponse(user, { bypassPasswordChange }));
 };
 
 export const authLogout = async (c: AuthedContext) => {
@@ -123,7 +138,8 @@ export const authLogout = async (c: AuthedContext) => {
 
 export const authMe = async (c: AuthedContext) => {
   const user = userFromContext(c);
-  const viaApiKey = authMethodFromContext(c) === 'api-key';
+  const authMethod = authMethodFromContext(c);
+  const viaApiKey = authMethod === 'api-key';
   let apiKey: { id: string; name: string } | null = null;
   if (viaApiKey) {
     const { id, name } = apiKeyFromContext(c);
@@ -134,7 +150,9 @@ export const authMe = async (c: AuthedContext) => {
     getRepo().userPreferences.get(user.id),
   ]);
   return c.json({
-    user: userToSessionWire(user, capabilities, preferences),
+    user: userToSessionWire(user, capabilities, preferences, {
+      bypassPasswordChange: authMethod !== 'session' || sessionBypassPasswordChangeFromContext(c),
+    }),
     viaApiKey,
     apiKey,
   });

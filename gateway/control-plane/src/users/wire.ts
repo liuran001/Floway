@@ -13,11 +13,12 @@ export const userToSessionWire = (
   user: User,
   capabilities: SessionCapabilities,
   preferences: UserPreferences,
+  options?: { readonly bypassPasswordChange?: boolean },
 ) => ({
   id: user.id,
   username: user.username,
   isAdmin: user.isAdmin,
-  ...(user.passwordChangeRequired === true ? { passwordChangeRequired: true } : {}),
+  ...(user.passwordChangeRequired === true && options?.bypassPasswordChange !== true ? { passwordChangeRequired: true } : {}),
   preferences,
   ...capabilities,
 });

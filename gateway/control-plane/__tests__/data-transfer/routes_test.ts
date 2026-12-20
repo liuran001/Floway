@@ -277,6 +277,9 @@ const doImport = async (app: Hono, mode: string, data: unknown, version: unknown
 const latestImportData = (overrides: Record<string, unknown> = {}) => ({
   users: [SEED_ADMIN],
   oauthIdentities: [],
+  userTotp: [],
+  userRecoveryCodes: [],
+  userPasskeys: [],
   userPreferences: [],
   groups: [],
   accessRecords: [],
@@ -389,7 +392,7 @@ test('import replace writes upstreams and clears replaced collections', async ()
   });
 
   assertEquals(result.status, 200);
-  assertEquals(result.body.imported, { users: 1, oauthIdentities: 0, userPreferences: 0, groups: 0, accessRecords: 0, apiKeys: 1, upstreams: 1, proxies: 0, usage: 1, searchUsage: 1, upstreamMetrics: 0, performance: 0 });
+  assertEquals(result.body.imported, { users: 1, oauthIdentities: 0, userTotp: 0, userRecoveryCodes: 0, userPasskeys: 0, userPreferences: 0, groups: 0, accessRecords: 0, apiKeys: 1, upstreams: 1, proxies: 0, usage: 1, searchUsage: 1, upstreamMetrics: 0, performance: 0 });
   const restoredKey = await repo.apiKeys.findByRawKey(KEY_B.key);
   if (restoredKey === null) throw new Error('restored key missing');
   assertEquals(restoredKey, KEY_B);
@@ -837,7 +840,7 @@ test('a full export re-imports verbatim — the export→import round trip is cl
   // invariant, so this test fails the moment the two sides drift.
   const result = await doImport(app, 'replace', exported.data, EXPORT_VERSION);
   assertEquals(result.status, 200);
-  assertEquals(result.body.imported, { users: 2, oauthIdentities: 0, userPreferences: 0, groups: 0, accessRecords: 0, apiKeys: 2, upstreams: 3, proxies: 0, usage: 2, searchUsage: 2, upstreamMetrics: 0, performance: 2 });
+  assertEquals(result.body.imported, { users: 2, oauthIdentities: 0, userTotp: 0, userRecoveryCodes: 0, userPasskeys: 0, userPreferences: 0, groups: 0, accessRecords: 0, apiKeys: 2, upstreams: 3, proxies: 0, usage: 2, searchUsage: 2, upstreamMetrics: 0, performance: 2 });
 
   // Spot-check fidelity across collection types (order-independent).
   assertEquals((await repo.upstreams.list()).find(u => u.id === 'up_copilot_a')?.state, COPILOT_UPSTREAM.state);
@@ -1000,5 +1003,75 @@ describe.each([
     }));
     assertEquals(result.status, 400);
     expect(result.body.error).toContain('oauthIdentities');
+  });
+});
+
+describe.each([
+  ['memory', () => Promise.resolve(new InMemoryRepo())],
+  ['sql', async () => new SqlRepo(await createSqliteTestDb())],
+] as const)('account security transfer (%s)', (_label, makeRepo) => {
+  const totp = {
+    userId: 1,
+    secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
+    confirmedAt: '2026-06-28T10:34:31.000Z',
+    lastUsedStep: 12,
+    createdAt: '2026-06-28T10:34:00.000Z',
+  };
+  const recoveryCode = {
+    userId: 1,
+    codeHash: '$2a$10$abcdefghijklmnopqrstuv1234567890123456789012345678901',
+    usedAt: null,
+    createdAt: '2026-06-28T10:34:31.000Z',
+  };
+  const passkey = {
+    userId: 1,
+    credentialId: 'cred-abc-123',
+    publicKey: 'pQECAyYgASFY',
+    counter: 3,
+    transports: '["internal","hybrid"]',
+    aaguid: '1UiCbnm020Cj2BERb36DSQ==',
+    name: 'Laptop Passkey',
+    rpId: 'gateway.example.com',
+    createdAt: '2026-06-30T06:36:09.000Z',
+    lastUsedAt: '2026-12-04T14:10:43.000Z',
+    deletedAt: null,
+  };
+
+  test('replace preserves userTotp, userRecoveryCodes, and userPasskeys across export and import', async () => {
+    const { app, repo } = setup(await makeRepo());
+    const imported = await doImport(app, 'replace', latestImportData({
+      userTotp: [totp],
+      userRecoveryCodes: [recoveryCode],
+      userPasskeys: [passkey],
+    }));
+    assertEquals(imported.status, 200);
+    assertEquals(imported.body.imported.userTotp, 1);
+    assertEquals(imported.body.imported.userRecoveryCodes, 1);
+    assertEquals(imported.body.imported.userPasskeys, 1);
+
+    assertEquals(await repo.userTotp.get(1), totp);
+    assertEquals((await repo.userRecoveryCodes.listByUserId(1)).length, 1);
+    const savedPasskey = await repo.userPasskeys.findByCredentialId('cred-abc-123');
+    assertEquals(savedPasskey?.counter, 3);
+    assertEquals(savedPasskey?.rpId, 'gateway.example.com');
+
+    const exported = await doExport(app);
+    assertEquals(exported.data.userTotp, [totp]);
+    assertEquals(exported.data.userRecoveryCodes.length, 1);
+    assertEquals(exported.data.userPasskeys.length, 1);
+    assertEquals(exported.data.userPasskeys[0].credentialId, 'cred-abc-123');
+  });
+
+  test('merge rejects a passkey credential already owned by another user before writing', async () => {
+    const { app, repo } = setup(await makeRepo());
+    await repo.userPasskeys.upsert(passkey);
+    const before = (await doExport(app)).data;
+    const result = await doImport(app, 'merge', latestImportData({
+      users: [SEED_ADMIN, USER_BOB],
+      userPasskeys: [{ ...passkey, userId: 2 }],
+    }));
+    assertEquals(result.status, 400);
+    expect(result.body.error).toContain('userPasskeys');
+    assertEquals((await doExport(app)).data, before);
   });
 });

@@ -1,5 +1,6 @@
 import { argon2idAsync } from '@noble/hashes/argon2.js';
 import { compare as compareBcrypt } from 'bcryptjs';
+
 import { decodeForgivingBase64, encodeBase64 } from '@floway-dev/json-shared';
 import { timingSafeEqual } from '@floway-dev/platform';
 
@@ -81,7 +82,7 @@ export const verifyPassword = async (plaintext: string, encoded: string): Promis
       return false;
     }
   }
-  if (encoded.startsWith('$argon2id$')) return verifyArgon2id(plaintext, encoded);
+  if (encoded.startsWith('$argon2id$')) return await verifyArgon2id(plaintext, encoded);
   const parts = encoded.split('$');
   if (parts.length !== 4 || parts[0] !== PASSWORD_HASH_SCHEME) return false;
   const iters = Number(parts[1]);

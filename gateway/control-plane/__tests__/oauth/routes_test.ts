@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { generateTotpCode } from '../../src/auth/totp.ts';
 import { requestApp, setupAppTest } from '../test-utils/app.ts';
 import { encodeBase64 } from '@floway-dev/json-shared';
 import { initEnv } from '@floway-dev/platform';
@@ -293,5 +294,79 @@ describe('LinuxDO OAuth login', () => {
     const tokenCall = calls.find(call => call.url === LINUXDO_TOKEN_URL);
     const form = new URLSearchParams(String(tokenCall?.init?.body));
     assertEquals(form.get('redirect_uri'), `${SITE_URL}/api/oauth/linuxdo`);
+  });
+});
+
+describe('OAuth security and group assignment', () => {
+  test('requires TOTP 2FA when a linked OAuth user has confirmed 2FA and bypasses legacy password gate after 2FA', async () => {
+    const { repo } = await setupAppTest();
+    configureEnv();
+    const existingUser = (await repo.users.getById(2))!;
+    await repo.users.save({ ...existingUser, passwordChangeRequired: true });
+    await repo.oauthIdentities.link({
+      userId: 2,
+      provider: 'github',
+      providerUserId: '1717',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+    await repo.userTotp.save({
+      userId: 2,
+      secret,
+      confirmedAt: '2026-01-01T00:00:00.000Z',
+      lastUsedStep: 0,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    stubProviderFetch({
+      [GITHUB_TOKEN_URL]: () => Response.json({ access_token: 'gh-access-token' }),
+      [GITHUB_USER_URL]: () => Response.json({ id: 1717, login: 'kimmy' }),
+    });
+    const { state } = await startState('github');
+
+    const callbackRes = await jsonRequest(`/api/oauth/github?code=gh-code&state=${state}`);
+    assertEquals(callbackRes.status, 200);
+    const challengeBody = await callbackRes.json() as { requiresTwoFactor: true; challengeToken: string };
+    assertEquals(challengeBody.requiresTwoFactor, true);
+    expect(challengeBody.challengeToken).toMatch(/^[0-9a-f]{64}$/);
+
+    const code = (await generateTotpCode(secret, Math.floor(Date.now() / 30_000)))!;
+    const twoFaRes = await requestApp('/auth/login/2fa', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ challengeToken: challengeBody.challengeToken, code }),
+    });
+    assertEquals(twoFaRes.status, 200);
+    const sessionBody = await twoFaRes.json() as { token: string; user: { id: number; passwordChangeRequired?: boolean } };
+    assertEquals(sessionBody.user.id, 2);
+    assertEquals(sessionBody.user.passwordChangeRequired, undefined);
+
+    // OAuth session is not trapped behind /change-password, while the user's DB flag stays intact.
+    const keysRes = await requestApp('/api/keys', { headers: { 'x-floway-session': sessionBody.token } });
+    assertEquals(keysRes.status, 200);
+    assertEquals((await repo.users.getById(2))?.passwordChangeRequired, true);
+  });
+
+  test('assigns new OAuth users to OAUTH_DEFAULT_GROUP and respects OAUTH_ALLOW_SIGNUP=false', async () => {
+    const { repo } = await setupAppTest();
+    const defaultGroup = await repo.groups.create('newapi-users', 210);
+    configureEnv({ OAUTH_DEFAULT_GROUP: 'newapi-users' });
+    stubProviderFetch({
+      [GITHUB_TOKEN_URL]: () => Response.json({ access_token: 'gh-access-token' }),
+      [GITHUB_USER_URL]: () => Response.json({ id: 9001, login: 'newbie' }),
+    });
+    const first = await startState('github');
+    const createdRes = await jsonRequest(`/api/oauth/github?code=gh-code&state=${first.state}`);
+    assertEquals(createdRes.status, 200);
+    const createdBody = await createdRes.json() as { user: { id: number } };
+    assertEquals(await repo.groups.listIdsByUserId(createdBody.user.id), [defaultGroup.id]);
+
+    configureEnv({ OAUTH_ALLOW_SIGNUP: 'false' });
+    stubProviderFetch({
+      [GITHUB_TOKEN_URL]: () => Response.json({ access_token: 'gh-access-token' }),
+      [GITHUB_USER_URL]: () => Response.json({ id: 9002, login: 'blocked-newbie' }),
+    });
+    const second = await startState('github');
+    const blockedRes = await jsonRequest(`/api/oauth/github?code=gh-code&state=${second.state}`);
+    assertEquals(blockedRes.status, 403);
   });
 });

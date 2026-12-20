@@ -21,7 +21,17 @@ import {
   type UserPreferences,
   type WebSearchUsageRecord,
 } from '@floway-dev/gateway-contracts';
-import type { ApiKey, ClientSettingsRecord, Group, OAuthIdentityInput, SiteSettings, User } from '@floway-dev/gateway-repo';
+import type {
+  ApiKey,
+  ClientSettingsRecord,
+  Group,
+  OAuthIdentityInput,
+  SiteSettings,
+  User,
+  UserPasskeyRestoreInput,
+  UserRecoveryCodeInput,
+  UserTotp,
+} from '@floway-dev/gateway-repo';
 import { parseServerSecret, SEED_ADMIN_USER_ID } from '@floway-dev/gateway-repo';
 import type { WebSearchConfig } from '@floway-dev/gateway-web-search';
 import { parseWebSearchConfigStrict } from '@floway-dev/gateway-web-search';
@@ -57,6 +67,9 @@ export interface SerializedProxy {
 export interface ParsedImportData {
   users: User[];
   oauthIdentities: OAuthIdentityInput[];
+  userTotp: UserTotp[];
+  userRecoveryCodes: UserRecoveryCodeInput[];
+  userPasskeys: UserPasskeyRestoreInput[];
   userPreferences: Array<{ userId: number; preferences: UserPreferences }>;
   groups: Array<Group & { memberIds: number[] }>;
   accessRecords: AccessRecordInput[];
@@ -316,6 +329,49 @@ const oauthIdentitySchema = parsedBy((value): OAuthIdentityInput => {
     provider: parseValue(z.string({ error: 'provider must be a string' }).regex(/^[a-z0-9][a-z0-9-]*$/, { error: 'provider must match ^[a-z0-9][a-z0-9-]*$' }), wire.provider),
     providerUserId: parseValue(nonEmptyStringSchema('providerUserId'), wire.providerUserId),
     createdAt: parseValue(nonEmptyStringSchema('createdAt'), wire.createdAt),
+  };
+});
+
+const nonNegativeIntegerSchema = (field: string) =>
+  z.number({ error: `${field} must be a non-negative integer` })
+    .int({ error: `${field} must be a non-negative integer` })
+    .min(0, { error: `${field} must be a non-negative integer` });
+
+const userTotpSchema = parsedBy((value): UserTotp => {
+  const wire = parseRecord(value, 'record must be an object');
+  return {
+    userId: parseValue(positiveIntegerSchema('userId'), wire.userId),
+    secret: parseValue(nonEmptyStringSchema('secret'), wire.secret),
+    confirmedAt: parseValue(nullableStringSchema('confirmedAt'), wire.confirmedAt ?? null),
+    lastUsedStep: parseValue(nonNegativeIntegerSchema('lastUsedStep'), wire.lastUsedStep ?? 0),
+    createdAt: parseValue(nonEmptyStringSchema('createdAt'), wire.createdAt),
+  };
+});
+
+const userRecoveryCodeSchema = parsedBy((value): UserRecoveryCodeInput => {
+  const wire = parseRecord(value, 'record must be an object');
+  return {
+    userId: parseValue(positiveIntegerSchema('userId'), wire.userId),
+    codeHash: parseValue(nonEmptyStringSchema('codeHash'), wire.codeHash),
+    usedAt: parseValue(nullableStringSchema('usedAt'), wire.usedAt ?? null),
+    createdAt: parseValue(nonEmptyStringSchema('createdAt'), wire.createdAt),
+  };
+});
+
+const userPasskeySchema = parsedBy((value): UserPasskeyRestoreInput => {
+  const wire = parseRecord(value, 'record must be an object');
+  return {
+    userId: parseValue(positiveIntegerSchema('userId'), wire.userId),
+    credentialId: parseValue(nonEmptyStringSchema('credentialId'), wire.credentialId),
+    publicKey: parseValue(nonEmptyStringSchema('publicKey'), wire.publicKey),
+    counter: parseValue(nonNegativeIntegerSchema('counter'), wire.counter ?? 0),
+    transports: parseValue(nullableStringSchema('transports'), wire.transports ?? null),
+    aaguid: parseValue(nullableStringSchema('aaguid'), wire.aaguid ?? null),
+    name: parseValue(nonEmptyStringSchema('name'), wire.name),
+    rpId: parseValue(nonEmptyStringSchema('rpId'), wire.rpId),
+    createdAt: parseValue(nonEmptyStringSchema('createdAt'), wire.createdAt),
+    lastUsedAt: parseValue(nullableStringSchema('lastUsedAt'), wire.lastUsedAt ?? null),
+    deletedAt: parseValue(nullableStringSchema('deletedAt'), wire.deletedAt ?? null),
   };
 });
 
@@ -672,6 +728,54 @@ export const parseImportData = async (
     },
   });
   if (oauthIdentities.type === 'invalid') return oauthIdentities;
+  const userTotp = parseCollection('userTotp', userTotpSchema, value.userTotp, {
+    arrayError: 'userTotp must be an array',
+    optional: true,
+    validateInput: (input, _index, prior) => {
+      try {
+        const wire = parseRecord(input, 'record must be an object');
+        const userId = parseValue(positiveIntegerSchema('userId'), wire.userId);
+        if (!userIds.has(userId)) return `user ${userId} does not match any user in the payload`;
+        return prior.some(candidate => candidate.userId === userId) ? `duplicate userTotp for user ${userId}` : null;
+      } catch (cause) {
+        return messageFor(cause);
+      }
+    },
+  });
+  if (userTotp.type === 'invalid') return userTotp;
+  const userRecoveryCodes = parseCollection('userRecoveryCodes', userRecoveryCodeSchema, value.userRecoveryCodes, {
+    arrayError: 'userRecoveryCodes must be an array',
+    optional: true,
+    validateInput: input => {
+      try {
+        const wire = parseRecord(input, 'record must be an object');
+        const userId = parseValue(positiveIntegerSchema('userId'), wire.userId);
+        if (!userIds.has(userId)) return `user ${userId} does not match any user in the payload`;
+        return null;
+      } catch (cause) {
+        return messageFor(cause);
+      }
+    },
+  });
+  if (userRecoveryCodes.type === 'invalid') return userRecoveryCodes;
+  const userPasskeys = parseCollection('userPasskeys', userPasskeySchema, value.userPasskeys, {
+    arrayError: 'userPasskeys must be an array',
+    optional: true,
+    validateInput: (input, _index, prior) => {
+      try {
+        const wire = parseRecord(input, 'record must be an object');
+        const userId = parseValue(positiveIntegerSchema('userId'), wire.userId);
+        const credentialId = parseValue(nonEmptyStringSchema('credentialId'), wire.credentialId);
+        if (!userIds.has(userId)) return `user ${userId} does not match any user in the payload`;
+        return prior.some(candidate => candidate.credentialId === credentialId)
+          ? `duplicate passkey credentialId ${credentialId}`
+          : null;
+      } catch (cause) {
+        return messageFor(cause);
+      }
+    },
+  });
+  if (userPasskeys.type === 'invalid') return userPasskeys;
   const userPreferences = parseCollection('userPreferences', userPreferencesSchema, value.userPreferences, {
     arrayError: 'userPreferences must be an array',
     optional: true,
@@ -805,6 +909,9 @@ export const parseImportData = async (
     data: {
       users: users.records,
       oauthIdentities: oauthIdentities.records,
+      userTotp: userTotp.records,
+      userRecoveryCodes: userRecoveryCodes.records,
+      userPasskeys: userPasskeys.records,
       userPreferences: userPreferences.records,
       groups: groups.records,
       accessRecords: accessRecords.records,

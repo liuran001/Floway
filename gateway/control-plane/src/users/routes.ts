@@ -184,6 +184,9 @@ export const changeOwnPassword = async (c: CtxWithJson<typeof changeOwnPasswordB
   if (!(await verifyPassword(currentPassword, user.passwordHash))) {
     return c.json({ error: 'Current password is incorrect' }, 400);
   }
+  if (newPassword === currentPassword) {
+    return c.json({ error: 'New password must be different from your current password.' }, 400);
+  }
 
   await repo.users.save({ ...user, passwordHash: await hashPassword(newPassword), passwordChangeRequired: false });
   await repo.sessions.deleteByUserIdExcept(user.id, sessionId);

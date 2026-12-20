@@ -35,7 +35,7 @@ export const loginTwoFactor = (body: { challengeToken: string; code: string }): 
 export const getOAuthProviders = (): Promise<ApiResult<OAuthProvidersResponse>> =>
   callApi(() => api.api.oauth.providers.$get());
 
-export const loginWithOAuth = (provider: string, code: string, state: string): Promise<ApiResult<LoginResponse>> =>
+export const loginWithOAuth = (provider: string, code: string, state: string): Promise<ApiResult<LoginResponseRaw>> =>
   callApi(() => api.api.oauth[':provider'].$get({ param: { provider }, query: { code, state } }));
 
 export const getPasskeyLoginOptions = (username?: string): Promise<ApiResult<PasskeyLoginOptionsResponse>> =>

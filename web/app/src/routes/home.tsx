@@ -23,11 +23,16 @@ export async function clientAction({
     const code = String(formData.get('code') ?? '').trim();
     const result = await loginTwoFactor({ challengeToken, code });
     if (result.error) {
+      const errorCode = typeof result.error.raw === 'object' && result.error.raw !== null && 'code' in result.error.raw
+        ? (result.error.raw as { code?: unknown }).code
+        : undefined;
+      const keepChallenge = errorCode === 'invalid_two_factor_code';
       return {
         ok: false,
         values: { username: '' },
         error: result.error.message || 'auth.login.genericError',
-        credentials: false,
+        credentials: keepChallenge,
+        ...(keepChallenge ? { requiresTwoFactor: { challengeToken } } : {}),
       };
     }
     useAuthStore.getState().primeFromLogin(result.data);

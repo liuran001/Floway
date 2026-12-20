@@ -1,7 +1,7 @@
 import type { Context } from 'hono';
 import { z } from 'zod';
 
-import { issueSessionResponse } from '../auth/session.ts';
+import { completeLoginResponse } from '../auth/session.ts';
 import { USERNAME_PATTERN } from '../schemas.ts';
 import {
   getOAuthProvider,
@@ -15,6 +15,7 @@ import {
 import { getRepo, type User } from '@floway-dev/gateway-repo';
 import type { CtxWithQuery } from '@floway-dev/gateway-runtime';
 import { encodeBase64url } from '@floway-dev/json-shared';
+import { getEnvOptional } from '@floway-dev/platform';
 
 export const oauthCallbackQuerySchema = z.object({
   code: z.string().optional(),
@@ -42,6 +43,24 @@ const allocateOAuthUsername = async (provider: OAuthProvider, profile: OAuthProv
   throw new Error('Unable to allocate a username for this OAuth account');
 };
 
+const isOAuthSignupAllowed = (): boolean => {
+  const raw = getEnvOptional('OAUTH_ALLOW_SIGNUP', 'true').trim().toLowerCase();
+  return raw !== 'false' && raw !== '0' && raw !== 'no';
+};
+
+const assignDefaultOAuthGroup = async (userId: number): Promise<void> => {
+  const configured = getEnvOptional('OAUTH_DEFAULT_GROUP', '').trim();
+  if (configured === '') return;
+  const repo = getRepo();
+  const numericId = /^\d+$/.test(configured) ? Number(configured) : null;
+  const group = numericId !== null && numericId >= 1
+    ? await repo.groups.getById(numericId)
+    : await repo.groups.findByName(configured);
+  if (group?.deletedAt === null) {
+    await repo.groups.replaceUserGroups(userId, [group.id]);
+  }
+};
+
 type OAuthUserResolution =
   | { readonly ok: true; readonly user: User }
   | { readonly ok: false; readonly status: 403 | 409; readonly error: string };
@@ -53,6 +72,10 @@ const resolveOAuthUser = async (provider: OAuthProvider, profile: OAuthProviderP
     const user = await repo.users.getById(existing.userId);
     if (!user) return { ok: false, status: 403, error: 'This account has been deleted.' };
     return { ok: true, user };
+  }
+
+  if (!isOAuthSignupAllowed()) {
+    return { ok: false, status: 403, error: 'New account registration via OAuth is disabled.' };
   }
 
   const createdAt = new Date().toISOString();
@@ -82,6 +105,7 @@ const resolveOAuthUser = async (provider: OAuthProvider, profile: OAuthProviderP
     }
     throw error;
   }
+  await assignDefaultOAuthGroup(user.id);
   return { ok: true, user };
 };
 
@@ -147,5 +171,5 @@ export const oauthCallback = async (c: CtxWithQuery<typeof oauthCallbackQuerySch
 
   const resolved = await resolveOAuthUser(provider, profile);
   if (!resolved.ok) return c.json({ error: resolved.error }, resolved.status);
-  return c.json(await issueSessionResponse(resolved.user));
+  return c.json(await completeLoginResponse(resolved.user, { bypassPasswordChange: true }));
 };

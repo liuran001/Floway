@@ -5,6 +5,9 @@ import { BACKUP_FILE_VERSION, parseBackupFile } from '../../../src/components/ba
 const data = {
   users: [],
   oauthIdentities: [],
+  userTotp: [],
+  userRecoveryCodes: [],
+  userPasskeys: [],
   userPreferences: [],
   groups: [],
   accessRecords: [],

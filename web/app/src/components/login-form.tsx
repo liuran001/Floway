@@ -61,10 +61,11 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
     setReportedResponse(fetcher.data);
     const failure = fetcher.data?.ok === false ? fetcher.data : null;
     if (failure?.requiresTwoFactor) {
+      const isNewChallenge = twoFactorToken !== failure.requiresTwoFactor.challengeToken;
       setTwoFactorToken(failure.requiresTwoFactor.challengeToken);
       setServerError(null);
-      setCredentialError(null);
-      setTotpCode('');
+      setCredentialError(failure.credentials === true && failure.error !== '' ? failure.error : null);
+      if (isNewChallenge) setTotpCode('');
     } else {
       setTwoFactorToken(null);
       setServerError(failure && !failure.credentials && failure.error !== '' ? failure.error : null);
@@ -131,6 +132,11 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
       });
       if (verifyResult.error) {
         setServerError(verifyResult.error.message || 'auth.login.genericError');
+        return;
+      }
+      if ('requiresTwoFactor' in verifyResult.data) {
+        setTwoFactorToken(verifyResult.data.challengeToken);
+        setTotpCode('');
         return;
       }
       useAuthStore.getState().primeFromLogin(verifyResult.data);
@@ -200,93 +206,93 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
             )
           : (
               <>
-        <Field
-          label={t('auth.login.username')}
-          validationMessage={usernameError ? t(usernameError) : undefined}
-          validationState={usernameError ? 'error' : 'none'}
-        >
-          <Input
-            autoComplete="username"
-            autoFocus
-            disabled={isSubmitting}
-            name="username"
-            onChange={(_, data) => updateField('username', data.value)}
-            value={values.username}
-          />
-        </Field>
-
-        <Field
-          label={t('auth.login.password')}
-          validationMessage={passwordMessage === null ? undefined : t(passwordMessage)}
-          validationState={passwordMessage === null ? 'none' : 'error'}
-        >
-          <Input
-            autoComplete="current-password"
-            disabled={isSubmitting}
-            name="password"
-            onChange={(_, data) => updateField('password', data.value)}
-            type="password"
-            value={values.password}
-          />
-        </Field>
-
-        {/* Full width so the submit sits flush under the fields above it. */}
-        <Button
-          appearance="primary"
-          className={`mt-3.5 w-full ${CONTROL_ROW_CLASS}`}
-          disabledFocusable={isSubmitting}
-          type="submit"
-        >
-          {t('auth.login.submit')}
-        </Button>
-
-        {passkeySupported && (
-          <Button
-            appearance="secondary"
-            className={`w-full ${CONTROL_ROW_CLASS}`}
-            disabledFocusable={isSubmitting}
-            onClick={() => void handlePasskeyLogin()}
-            type="button"
-          >
-            {t('auth.login.passkey')}
-          </Button>
-        )}
-
-        {oauthProviders.length > 0 && (
-          <>
-            <div className="flex items-center gap-3 text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2" aria-hidden="true">
-              <span className="h-px flex-1 bg-fui-stroke1" />
-              <span>{t('auth.oauth.divider')}</span>
-              <span className="h-px flex-1 bg-fui-stroke1" />
-            </div>
-            <div className="grid gap-2.5">
-              {oauthProviders.map(provider => (
-                <Button
-                  key={provider.id}
-                  appearance="secondary"
-                  className={`w-full ${CONTROL_ROW_CLASS}`}
-                  onClick={() => {
-                    window.location.assign(`/api/oauth/${encodeURIComponent(provider.id)}/start`);
-                  }}
-                  type="button"
+                <Field
+                  label={t('auth.login.username')}
+                  validationMessage={usernameError ? t(usernameError) : undefined}
+                  validationState={usernameError ? 'error' : 'none'}
                 >
-                  {t('auth.oauth.continueWith', { provider: provider.name })}
-                </Button>
-              ))}
-            </div>
-          </>
-        )}
+                  <Input
+                    autoComplete="username"
+                    autoFocus
+                    disabled={isSubmitting}
+                    name="username"
+                    onChange={(_, data) => updateField('username', data.value)}
+                    value={values.username}
+                  />
+                </Field>
 
-        <p className="m-0 text-center text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2">
-          <Trans
-            i18nKey="auth.adminKeyHint"
-            components={{
-              adminKey: (
-                <code />
-              ),
-            }}
-          />
-        </p>
+                <Field
+                  label={t('auth.login.password')}
+                  validationMessage={passwordMessage === null ? undefined : t(passwordMessage)}
+                  validationState={passwordMessage === null ? 'none' : 'error'}
+                >
+                  <Input
+                    autoComplete="current-password"
+                    disabled={isSubmitting}
+                    name="password"
+                    onChange={(_, data) => updateField('password', data.value)}
+                    type="password"
+                    value={values.password}
+                  />
+                </Field>
+
+                {/* Full width so the submit sits flush under the fields above it. */}
+                <Button
+                  appearance="primary"
+                  className={`mt-3.5 w-full ${CONTROL_ROW_CLASS}`}
+                  disabledFocusable={isSubmitting}
+                  type="submit"
+                >
+                  {t('auth.login.submit')}
+                </Button>
+
+                {passkeySupported && (
+                  <Button
+                    appearance="secondary"
+                    className={`w-full ${CONTROL_ROW_CLASS}`}
+                    disabledFocusable={isSubmitting}
+                    onClick={() => void handlePasskeyLogin()}
+                    type="button"
+                  >
+                    {t('auth.login.passkey')}
+                  </Button>
+                )}
+
+                {oauthProviders.length > 0 && (
+                  <>
+                    <div className="flex items-center gap-3 text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2" aria-hidden="true">
+                      <span className="h-px flex-1 bg-fui-stroke1" />
+                      <span>{t('auth.oauth.divider')}</span>
+                      <span className="h-px flex-1 bg-fui-stroke1" />
+                    </div>
+                    <div className="grid gap-2.5">
+                      {oauthProviders.map(provider => (
+                        <Button
+                          key={provider.id}
+                          appearance="secondary"
+                          className={`w-full ${CONTROL_ROW_CLASS}`}
+                          onClick={() => {
+                            window.location.assign(`/api/oauth/${encodeURIComponent(provider.id)}/start`);
+                          }}
+                          type="button"
+                        >
+                          {t('auth.oauth.continueWith', { provider: provider.name })}
+                        </Button>
+                      ))}
+                    </div>
+                  </>
+                )}
+
+                <p className="m-0 text-center text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2">
+                  <Trans
+                    i18nKey="auth.adminKeyHint"
+                    components={{
+                      adminKey: (
+                        <code />
+                      ),
+                    }}
+                  />
+                </p>
               </>
             )}
       </form>

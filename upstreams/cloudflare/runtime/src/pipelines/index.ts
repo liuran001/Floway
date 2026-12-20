@@ -23,7 +23,7 @@ import {
   type ProtocolOp,
   type UpstreamPipelineMap,
 } from '@floway-dev/upstream';
-import { cloudflareAiUrl } from '@floway-dev/upstream-cloudflare-shared';
+import { cloudflareAiUrl, cloudflareRunModelPath } from '@floway-dev/upstream-cloudflare-shared';
 
 const buildCloudflareHttpRequest = <Op extends ProtocolOp>(
   op: Op,
@@ -114,7 +114,7 @@ export const cloudflarePipelines = {
         }
         const mediaType = file.mediaType.trim() === '' ? 'application/octet-stream' : file.mediaType;
         return {
-          url: cloudflareAiUrl(config.accountId, `/run/${encodeURIComponent(model.upstreamModelId)}`),
+          url: cloudflareAiUrl(config.accountId, cloudflareRunModelPath(model.upstreamModelId)),
           method: 'POST',
           headers: cloudflareHeaders(config, mediaType),
           body: { kind: 'bytes', bytes: file.bytes, mediaType },

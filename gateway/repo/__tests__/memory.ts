@@ -88,9 +88,11 @@ import type {
   GroupMembership,
   UserPasskey,
   UserPasskeyInput,
+  UserPasskeyRestoreInput,
   UserPasskeysRepo,
   UserPreferencesRepo,
   UserRecoveryCode,
+  UserRecoveryCodeInput,
   UserRecoveryCodesRepo,
   UsersRepo,
   UserTotp,
@@ -515,9 +517,15 @@ class MemorySessionsRepo implements SessionsRepo {
     return Promise.resolve({ ...this.sessions[i] });
   }
 
-  create(userId: number): Promise<Session> {
+  create(userId: number, options?: { bypassPasswordChange?: boolean }): Promise<Session> {
     const now = new Date().toISOString();
-    const session: Session = { id: generateSessionToken(), userId, createdAt: now, lastSeenAt: now };
+    const session: Session = {
+      id: generateSessionToken(),
+      userId,
+      createdAt: now,
+      lastSeenAt: now,
+      bypassPasswordChange: options?.bypassPasswordChange === true,
+    };
     this.sessions.push(session);
     return Promise.resolve({ ...session });
   }
@@ -628,6 +636,10 @@ class MemoryUserTotpRepo implements UserTotpRepo {
     return Promise.resolve(row ? { ...row } : null);
   }
 
+  listAll(): Promise<UserTotp[]> {
+    return Promise.resolve([...this.rows.values()].sort((a, b) => a.userId - b.userId).map(row => ({ ...row })));
+  }
+
   save(totp: UserTotp): Promise<void> {
     this.rows.set(totp.userId, { ...totp });
     return Promise.resolve();
@@ -652,12 +664,22 @@ class MemoryUserRecoveryCodesRepo implements UserRecoveryCodesRepo {
     return Promise.resolve(this.rows.filter(row => row.userId === userId).map(row => ({ ...row })));
   }
 
+  listAll(): Promise<UserRecoveryCode[]> {
+    return Promise.resolve(this.rows.map(row => ({ ...row })));
+  }
+
   replaceForUser(userId: number, codeHashes: readonly string[], createdAt: string): Promise<void> {
     this.rows = this.rows.filter(row => row.userId !== userId);
     for (const codeHash of codeHashes) {
       this.rows.push({ id: this.nextId++, userId, codeHash, usedAt: null, createdAt });
     }
     return Promise.resolve();
+  }
+
+  insert(input: UserRecoveryCodeInput): Promise<UserRecoveryCode> {
+    const row: UserRecoveryCode = { id: this.nextId++, ...input };
+    this.rows.push(row);
+    return Promise.resolve({ ...row });
   }
 
   markUsed(id: number, usedAt: string): Promise<boolean> {
@@ -703,6 +725,19 @@ class MemoryUserPasskeysRepo implements UserPasskeysRepo {
     const row: UserPasskey = { ...input, id: this.nextId++, lastUsedAt: null, deletedAt: null };
     this.rows.push(row);
     return Promise.resolve({ ...row });
+  }
+
+  upsert(input: UserPasskeyRestoreInput): Promise<UserPasskey> {
+    const index = this.rows.findIndex(row => row.credentialId === input.credentialId);
+    const next: UserPasskey = {
+      ...input,
+      id: index >= 0 ? this.rows[index]!.id : this.nextId++,
+      lastUsedAt: input.lastUsedAt ?? null,
+      deletedAt: input.deletedAt ?? null,
+    };
+    if (index >= 0) this.rows[index] = next;
+    else this.rows.push(next);
+    return Promise.resolve({ ...next });
   }
 
   updateCounter(id: number, counter: number, lastUsedAt: string): Promise<void> {
@@ -763,6 +798,13 @@ class MemoryAuthChallengesRepo implements AuthChallengesRepo {
     if (!row || row.kind !== kind || row.expiresAt <= now) return Promise.resolve(null);
     this.rows.delete(challengeKey);
     return Promise.resolve({ ...row });
+  }
+
+  incrementAttempts(challengeKey: string): Promise<number> {
+    const row = this.rows.get(challengeKey);
+    if (!row) return Promise.resolve(0);
+    row.attempts += 1;
+    return Promise.resolve(row.attempts);
   }
 
   deleteExpired(now: string): Promise<void> {

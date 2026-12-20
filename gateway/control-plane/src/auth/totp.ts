@@ -1,4 +1,5 @@
 import { compare as compareBcrypt } from 'bcryptjs';
+
 import { timingSafeEqual } from '@floway-dev/platform';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -131,10 +132,17 @@ export const verifyRecoveryCode = async (storedHash: string, code: string): Prom
   if (storedHash.startsWith('$2a$') || storedHash.startsWith('$2b$') || storedHash.startsWith('$2y$')) {
     try {
       const trimmed = code.trim();
-      if (await compareBcrypt(trimmed, storedHash)) return true;
-      if (await compareBcrypt(trimmed.toUpperCase(), storedHash)) return true;
+      const upper = trimmed.toUpperCase();
       const normalized = normalizeRecoveryCode(code);
-      return normalized !== trimmed && await compareBcrypt(normalized, storedHash);
+      const candidates = new Set<string>([trimmed, upper, normalized]);
+      // new-api hashes 8-character backup codes in `XXXX-XXXX` hyphenated form
+      // and normalizes user input by inserting the hyphen before verifying.
+      if (normalized.length === 8) candidates.add(`${normalized.slice(0, 4)}-${normalized.slice(4)}`);
+      if (normalized.length === 10) candidates.add(`${normalized.slice(0, 5)}-${normalized.slice(5)}`);
+      for (const candidate of candidates) {
+        if (candidate !== '' && await compareBcrypt(candidate, storedHash)) return true;
+      }
+      return false;
     } catch {
       return false;
     }

@@ -62,9 +62,11 @@ import type {
   UserDirectory,
   UserPasskey,
   UserPasskeyInput,
+  UserPasskeyRestoreInput,
   UserPasskeysRepo,
   UserPreferencesRepo,
   UserRecoveryCode,
+  UserRecoveryCodeInput,
   UserRecoveryCodesRepo,
   UsersRepo,
   UserTotp,
@@ -776,9 +778,10 @@ interface SessionRow {
   user_id: number;
   created_at: string;
   last_seen_at: string;
+  bypass_password_change: number;
 }
 
-const SESSION_COLUMNS = 'id, user_id, created_at, last_seen_at';
+const SESSION_COLUMNS = 'id, user_id, created_at, last_seen_at, bypass_password_change';
 
 class SqlSessionsRepo implements SessionsRepo {
   constructor(private db: SqlDatabase) {}
@@ -791,17 +794,24 @@ class SqlSessionsRepo implements SessionsRepo {
     if (!row) return null;
     const now = new Date().toISOString();
     await this.db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').bind(now, id).run();
-    return { id: row.id, userId: row.user_id, createdAt: row.created_at, lastSeenAt: now };
+    return {
+      id: row.id,
+      userId: row.user_id,
+      createdAt: row.created_at,
+      lastSeenAt: now,
+      bypassPasswordChange: row.bypass_password_change === 1,
+    };
   }
 
-  async create(userId: number): Promise<Session> {
+  async create(userId: number, options?: { bypassPasswordChange?: boolean }): Promise<Session> {
     const id = generateSessionToken();
     const now = new Date().toISOString();
+    const bypassPasswordChange = options?.bypassPasswordChange === true;
     await this.db
-      .prepare(`INSERT INTO sessions (${SESSION_COLUMNS}) VALUES (?, ?, ?, ?)`)
-      .bind(id, userId, now, now)
+      .prepare(`INSERT INTO sessions (${SESSION_COLUMNS}) VALUES (?, ?, ?, ?, ?)`)
+      .bind(id, userId, now, now, bypassPasswordChange ? 1 : 0)
       .run();
-    return { id, userId, createdAt: now, lastSeenAt: now };
+    return { id, userId, createdAt: now, lastSeenAt: now, bypassPasswordChange };
   }
 
   async deleteById(id: string): Promise<boolean> {
@@ -983,6 +993,13 @@ class SqlUserTotpRepo implements UserTotpRepo {
     return row ? toUserTotp(row) : null;
   }
 
+  async listAll(): Promise<UserTotp[]> {
+    const { results } = await this.db
+      .prepare('SELECT user_id, secret, confirmed_at, last_used_step, created_at FROM user_totp ORDER BY user_id')
+      .all<UserTotpRow>();
+    return results.map(toUserTotp);
+  }
+
   async save(totp: UserTotp): Promise<void> {
     await this.db
       .prepare(
@@ -1034,6 +1051,13 @@ class SqlUserRecoveryCodesRepo implements UserRecoveryCodesRepo {
     return results.map(toUserRecoveryCode);
   }
 
+  async listAll(): Promise<UserRecoveryCode[]> {
+    const { results } = await this.db
+      .prepare('SELECT id, user_id, code_hash, used_at, created_at FROM user_recovery_codes ORDER BY id')
+      .all<UserRecoveryCodeRow>();
+    return results.map(toUserRecoveryCode);
+  }
+
   async replaceForUser(userId: number, codeHashes: readonly string[], createdAt: string): Promise<void> {
     const statements = [
       this.db.prepare('DELETE FROM user_recovery_codes WHERE user_id = ?').bind(userId),
@@ -1042,6 +1066,19 @@ class SqlUserRecoveryCodesRepo implements UserRecoveryCodesRepo {
         .bind(userId, hash, createdAt)),
     ];
     await runStatements(this.db, statements);
+  }
+
+  async insert(input: UserRecoveryCodeInput): Promise<UserRecoveryCode> {
+    const row = await this.db
+      .prepare(
+        `INSERT INTO user_recovery_codes (user_id, code_hash, used_at, created_at)
+         VALUES (?, ?, ?, ?)
+         RETURNING id, user_id, code_hash, used_at, created_at`,
+      )
+      .bind(input.userId, input.codeHash, input.usedAt, input.createdAt)
+      .first<UserRecoveryCodeRow>();
+    if (!row) throw new Error('insert recovery code: insert returned no rows');
+    return toUserRecoveryCode(row);
   }
 
   async markUsed(id: number, usedAt: string): Promise<boolean> {
@@ -1140,6 +1177,42 @@ class SqlUserPasskeysRepo implements UserPasskeysRepo {
       )
       .first<UserPasskeyRow>();
     if (!row) throw new Error('create passkey: insert returned no rows');
+    return toUserPasskey(row);
+  }
+
+  async upsert(input: UserPasskeyRestoreInput): Promise<UserPasskey> {
+    const row = await this.db
+      .prepare(
+        `INSERT INTO user_passkeys (user_id, credential_id, public_key, counter, transports, aaguid, name, rp_id, created_at, last_used_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (credential_id) DO UPDATE SET
+           user_id = excluded.user_id,
+           public_key = excluded.public_key,
+           counter = excluded.counter,
+           transports = excluded.transports,
+           aaguid = excluded.aaguid,
+           name = excluded.name,
+           rp_id = excluded.rp_id,
+           created_at = excluded.created_at,
+           last_used_at = excluded.last_used_at,
+           deleted_at = excluded.deleted_at
+         RETURNING ${PASSKEY_COLUMNS}`,
+      )
+      .bind(
+        input.userId,
+        input.credentialId,
+        input.publicKey,
+        input.counter,
+        input.transports,
+        input.aaguid,
+        input.name,
+        input.rpId,
+        input.createdAt,
+        input.lastUsedAt ?? null,
+        input.deletedAt ?? null,
+      )
+      .first<UserPasskeyRow>();
+    if (!row) throw new Error('upsert passkey: write returned no rows');
     return toUserPasskey(row);
   }
 
@@ -1244,6 +1317,19 @@ class SqlAuthChallengesRepo implements AuthChallengesRepo {
       .bind(challengeKey, kind, now)
       .first<AuthChallengeRow>();
     return row ? toAuthChallenge(row) : null;
+  }
+
+  async incrementAttempts(challengeKey: string): Promise<number> {
+    const row = await this.db
+      .prepare(
+        `UPDATE auth_challenges
+         SET attempts = attempts + 1
+         WHERE challenge_key = ?
+         RETURNING attempts`,
+      )
+      .bind(challengeKey)
+      .first<{ attempts: number }>();
+    return row?.attempts ?? 0;
   }
 
   async deleteExpired(now: string): Promise<void> {

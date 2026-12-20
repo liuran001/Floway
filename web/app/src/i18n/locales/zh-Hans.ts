@@ -57,6 +57,15 @@ const zhHansCN = {
         submit: '登录',
         genericError: '无法登录。请检查网关连接后重试。',
       },
+      oauth: {
+        divider: '或使用以下方式继续',
+        continueWith: '使用 {{provider}} 继续',
+        callbackTitle: '正在登录',
+        completing: '正在完成登录…',
+        missingCode: 'OAuth 回调缺少 code 或 state，请重新发起登录。',
+        callbackError: '无法完成登录，请重试。',
+        backToSignIn: '返回登录',
+      },
       logout: {
         label: '退出登录',
         title: '确认退出 Floway？',
@@ -1745,6 +1754,7 @@ const zhHansCN = {
         successEmpty: '导入完成。备份文件中不包含任何记录。',
         imported: {
           users_other: '{{count, number}} 个用户',
+          oauthIdentities_other: '{{count, number}} 个 OAuth 绑定',
           apiKeys_other: '{{count, number}} 个 API 密钥',
           upstreams_other: '{{count, number}} 个上游',
           proxies_other: '{{count, number}} 个代理',
@@ -1760,6 +1770,7 @@ const zhHansCN = {
         errorReadFile: '无法读取所选备份文件。',
         previewLabel: {
           users: '用户',
+          oauthIdentities: 'OAuth 绑定',
           apiKeys: 'API 密钥',
           upstreams: '上游',
           proxies: '代理',

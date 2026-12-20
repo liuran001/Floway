@@ -24,7 +24,7 @@ import type {
 import { notifyDisabledBestEffort } from '@floway-dev/gateway-dump';
 import type { PluginManager } from '@floway-dev/gateway-plugins';
 import { groupNameKey, getRepo } from '@floway-dev/gateway-repo';
-import type { ApiKey, ClientSettingsRecord, Group, SiteSettings, StoredUpstreamRecord, User, UserPreferencesRepo } from '@floway-dev/gateway-repo';
+import type { ApiKey, ClientSettingsRecord, Group, OAuthIdentity, SiteSettings, StoredUpstreamRecord, User, UserPreferencesRepo } from '@floway-dev/gateway-repo';
 import {
   backgroundSchedulerFromContext,
   gatewayRuntimeBindingsFromContext,
@@ -46,6 +46,7 @@ interface ExportPayload<SerializedUpstream> {
   exportedAt: string;
   data: {
     users: User[];
+    oauthIdentities: OAuthIdentity[];
     userPreferences: Awaited<ReturnType<UserPreferencesRepo['listAll']>>;
     groups: Array<Group & { memberIds: number[] }>;
     accessRecords: AccessRecordInput[];
@@ -147,8 +148,9 @@ export const createDataTransferRoutes = <Registrations extends readonly AnyUpstr
     const includePerformance = c.req.valid('query').include_performance === '1';
     const memberships = await repo.groups.listMemberships();
 
-    const [users, userPreferences, groups, accessRecords, apiKeys, usage, webSearchUsage, upstreamMetrics, performance, rawWebSearchConfig, upstreams, proxies, siteSettings, clientSettings] = await Promise.all([
+    const [users, oauthIdentities, userPreferences, groups, accessRecords, apiKeys, usage, webSearchUsage, upstreamMetrics, performance, rawWebSearchConfig, upstreams, proxies, siteSettings, clientSettings] = await Promise.all([
       repo.users.listIncludingDeleted(),
+      repo.oauthIdentities.listAll(),
       repo.userPreferences.listAll(),
       repo.groups.listIncludingDeleted(),
       repo.accessRecords.list(),
@@ -197,6 +199,7 @@ export const createDataTransferRoutes = <Registrations extends readonly AnyUpstr
       exportedAt: new Date().toISOString(),
       data: {
         users,
+        oauthIdentities,
         userPreferences,
         groups: groups.map(group => ({ ...group, memberIds: memberships.get(group.id) ?? [] })),
         accessRecords: accessRecords.map(({ principal, scope, sortOrder, values }) => ({ principal, scope, sortOrder, values })),
@@ -222,7 +225,7 @@ export const createDataTransferRoutes = <Registrations extends readonly AnyUpstr
     const withUpstreamKind = withKindForContext(c);
     const parsed = await parseImportData(rawData, registry, withUpstreamKind);
     if (parsed.type === 'invalid') return c.json({ error: parsed.error }, 400);
-    const { users, userPreferences, groups, accessRecords, apiKeys, upstreams, proxies, usage, searchUsage, upstreamMetrics, performance, performanceIncluded, searchConfig, siteSettings, clientSettings } = parsed.data;
+    const { users, oauthIdentities, userPreferences, groups, accessRecords, apiKeys, upstreams, proxies, usage, searchUsage, upstreamMetrics, performance, performanceIncluded, searchConfig, siteSettings, clientSettings } = parsed.data;
 
     const repo = getRepo();
     // Merge mode needs each key's prior dump policy to identify transitions that
@@ -230,6 +233,19 @@ export const createDataTransferRoutes = <Registrations extends readonly AnyUpstr
     const preImportKeys = await repo.apiKeys.listIncludingDeleted();
     const apiKeyIdentityError = validateApiKeyIdentities(apiKeys, mode === 'merge' ? preImportKeys : [], mode);
     if (apiKeyIdentityError) return c.json({ error: `invalid apiKeys: ${apiKeyIdentityError}` }, 400);
+    if (mode === 'merge') {
+      const existingOwners = new Map(
+        (await repo.oauthIdentities.listAll()).map(identity => [`${identity.provider}\0${identity.providerUserId}`, identity.userId] as const),
+      );
+      for (const identity of oauthIdentities) {
+        const owner = existingOwners.get(`${identity.provider}\0${identity.providerUserId}`);
+        if (owner !== undefined && owner !== identity.userId) {
+          return c.json({
+            error: `invalid oauthIdentities: ${identity.provider} account ${identity.providerUserId} is linked to existing user ${owner}`,
+          }, 400);
+        }
+      }
+    }
     const importedGroupIds = new Set(groups.map(group => group.id));
     const retainedGroups = mode === 'merge' ? (await repo.groups.list()).filter(group => !importedGroupIds.has(group.id)) : [];
     const groupNames = new Map<string, number>();
@@ -261,6 +277,8 @@ export const createDataTransferRoutes = <Registrations extends readonly AnyUpstr
       // after it begins can still leave a partially restored deployment.
       const deletes: Promise<unknown>[] = [
         repo.sessions.deleteAll(),
+        repo.oauthIdentities.deleteAll(),
+        repo.oauthStates.deleteAll(),
         repo.apiKeys.deleteAll(),
         repo.usage.deleteAll(),
         repo.webSearchUsage.deleteAll(),
@@ -281,6 +299,7 @@ export const createDataTransferRoutes = <Registrations extends readonly AnyUpstr
 
     // Users precede their API keys, and proxies precede upstream fallback refs.
     for (const user of users) await repo.users.save(user);
+    for (const identity of oauthIdentities) await repo.oauthIdentities.upsert(identity);
     for (const { userId, preferences } of userPreferences) await repo.userPreferences.save(userId, preferences);
     await repo.groups.restore(groups);
     for (const record of accessRecords) await repo.accessRecords.save(record);
@@ -336,6 +355,7 @@ export const createDataTransferRoutes = <Registrations extends readonly AnyUpstr
       ok: true,
       imported: {
         users: users.length,
+        oauthIdentities: oauthIdentities.length,
         userPreferences: userPreferences.length,
         groups: groups.length,
         accessRecords: accessRecords.length,

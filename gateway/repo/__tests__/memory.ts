@@ -36,6 +36,11 @@ import type {
   ModelsRefreshSuccessInput,
   ModelAliasesRepo,
   ModelAliasRecord,
+  OAuthIdentitiesRepo,
+  OAuthIdentity,
+  OAuthIdentityInput,
+  OAuthState,
+  OAuthStatesRepo,
   PerformanceRepo,
   PerformanceOverviewQueryOptions,
   PerformanceSliceQuery,
@@ -528,6 +533,80 @@ class MemorySessionsRepo implements SessionsRepo {
 
   deleteAll(): Promise<void> {
     this.sessions = [];
+    return Promise.resolve();
+  }
+}
+
+class MemoryOAuthIdentitiesRepo implements OAuthIdentitiesRepo {
+  private identities: OAuthIdentity[] = [];
+  private nextId = 1;
+
+  findByProviderUserId(provider: string, providerUserId: string): Promise<OAuthIdentity | null> {
+    const identity = this.identities.find(row => row.provider === provider && row.providerUserId === providerUserId);
+    return Promise.resolve(identity ? { ...identity } : null);
+  }
+
+  listByUserId(userId: number): Promise<OAuthIdentity[]> {
+    return Promise.resolve(this.identities.filter(row => row.userId === userId).map(row => ({ ...row })));
+  }
+
+  listAll(): Promise<OAuthIdentity[]> {
+    return Promise.resolve(this.identities.map(row => ({ ...row })));
+  }
+
+  link(input: OAuthIdentityInput): Promise<OAuthIdentity> {
+    if (this.identities.some(row => row.provider === input.provider && row.providerUserId === input.providerUserId)) {
+      return Promise.reject(new Error('UNIQUE constraint failed: user_oauth_identities.provider, user_oauth_identities.provider_user_id'));
+    }
+    const identity: OAuthIdentity = { ...input, id: this.nextId++ };
+    this.identities.push(identity);
+    return Promise.resolve({ ...identity });
+  }
+
+  upsert(input: OAuthIdentityInput): Promise<OAuthIdentity> {
+    const index = this.identities.findIndex(row => row.provider === input.provider && row.providerUserId === input.providerUserId);
+    if (index < 0) return this.link(input);
+    const identity: OAuthIdentity = { ...input, id: this.identities[index]!.id };
+    this.identities[index] = identity;
+    return Promise.resolve({ ...identity });
+  }
+
+  deleteByUserId(userId: number): Promise<void> {
+    this.identities = this.identities.filter(row => row.userId !== userId);
+    return Promise.resolve();
+  }
+
+  deleteAll(): Promise<void> {
+    this.identities = [];
+    return Promise.resolve();
+  }
+}
+
+class MemoryOAuthStatesRepo implements OAuthStatesRepo {
+  private states = new Map<string, OAuthState>();
+
+  create(state: OAuthState): Promise<void> {
+    this.states.set(state.state, { ...state });
+    return Promise.resolve();
+  }
+
+  consume(state: string, provider: string, now: string): Promise<OAuthState | null> {
+    const row = this.states.get(state);
+    if (row === undefined) return Promise.resolve(null);
+    if (row.provider !== provider || row.expiresAt <= now) return Promise.resolve(null);
+    this.states.delete(state);
+    return Promise.resolve({ ...row });
+  }
+
+  deleteExpired(now: string): Promise<void> {
+    for (const [state, row] of this.states) {
+      if (row.expiresAt <= now) this.states.delete(state);
+    }
+    return Promise.resolve();
+  }
+
+  deleteAll(): Promise<void> {
+    this.states.clear();
     return Promise.resolve();
   }
 }
@@ -2514,6 +2593,8 @@ export class InMemoryRepo implements Repo {
   groups: MemoryGroupsRepo;
   accessRecords: AccessRecordsRepo;
   sessions: SessionsRepo;
+  oauthIdentities: OAuthIdentitiesRepo;
+  oauthStates: OAuthStatesRepo;
   usage: UsageRepo;
   webSearchUsage: WebSearchUsageRepo;
   performance: PerformanceRepo;
@@ -2548,6 +2629,8 @@ export class InMemoryRepo implements Repo {
     this.accessRecords = new MemoryAccessRecordsRepo();
     this.userPreferences = new MemoryUserPreferencesRepo();
     this.sessions = new MemorySessionsRepo();
+    this.oauthIdentities = new MemoryOAuthIdentitiesRepo();
+    this.oauthStates = new MemoryOAuthStatesRepo();
     this.expirationSweeps = new MemoryExpirationSweepsRepo();
     this.scheduledMaintenance = new MemoryScheduledMaintenanceRepo();
     const backoffRows = new MemoryProxyBackoffRows();

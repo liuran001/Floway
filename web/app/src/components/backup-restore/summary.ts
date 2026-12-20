@@ -3,6 +3,7 @@ import type { BackupFileData } from './file';
 
 export const PREVIEW_LABEL_KEYS = [
   'users',
+  'oauthIdentities',
   'apiKeys',
   'upstreams',
   'proxies',

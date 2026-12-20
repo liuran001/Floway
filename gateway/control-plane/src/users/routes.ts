@@ -138,6 +138,7 @@ export const deleteUser = async (c: AuthedContext) => {
   await repo.sessions.deleteByUserId(id);
   await repo.groups.deleteMembershipsByUserId(id);
   await repo.accessRecords.deleteByPrincipal({ kind: 'user', id });
+  await repo.oauthIdentities.deleteByUserId(id);
   const ok = await repo.users.softDelete(id);
   if (!ok) return c.json({ error: 'User not found' }, 404);
   return c.json({ ok: true });

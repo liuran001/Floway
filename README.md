@@ -27,6 +27,23 @@ ADMIN_KEY='replace-with-a-secret' docker compose -f docker/docker-compose.yml up
 Open <http://localhost:8788>, leave the username blank, and sign in with
 `ADMIN_KEY`. Data persists in the `floway-data` volume.
 
+### Dashboard OAuth (optional)
+
+GitHub and LinuxDO OAuth sign-in are enabled through deployment environment
+variables, so client secrets never enter the database, backups, or the repository.
+
+| Variable | Purpose |
+| --- | --- |
+| `OAUTH_SITE_URL` | Public origin used to build callback URLs (for example `https://gateway.example.com`). |
+| `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET` | GitHub OAuth app credentials. |
+| `LINUXDO_OAUTH_CLIENT_ID` / `LINUXDO_OAUTH_CLIENT_SECRET` | LinuxDO OAuth app credentials. |
+| `GITHUB_OAUTH_REDIRECT_URI` / `LINUXDO_OAUTH_REDIRECT_URI` | Optional callback URI override when the registered callback differs from `<OAUTH_SITE_URL>/oauth/<provider>`. |
+
+The default callback paths are `/oauth/github` and `/oauth/linuxdo`. Endpoint
+overrides (`*_AUTHORIZE_URL`, `*_TOKEN_URL`, `*_USER_URL`) exist for self-hosted
+proxies and tests. OAuth accounts start with no admin privileges and no password;
+they inherit group and key permissions assigned in the dashboard.
+
 ### Podman/systemd
 
 Ask your agent or follow the [deployment guide](docker/systemd/README.md) yourself

@@ -109,6 +109,29 @@ export interface Session {
   lastSeenAt: string;
 }
 
+export interface OAuthIdentity {
+  id: number;
+  userId: number;
+  provider: string;
+  providerUserId: string;
+  createdAt: string;
+}
+
+export interface OAuthIdentityInput {
+  userId: number;
+  provider: string;
+  providerUserId: string;
+  createdAt: string;
+}
+
+export interface OAuthState {
+  state: string;
+  provider: string;
+  redirectUri: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
 export interface UsageOverviewQueryOptions {
   actorUserId: number;
   isAdmin: boolean;
@@ -245,6 +268,28 @@ export interface SessionsRepo {
   deleteById(id: string): Promise<boolean>;
   deleteByUserId(userId: number): Promise<number>;
   deleteByUserIdExcept(userId: number, exceptId: string): Promise<number>;
+  deleteAll(): Promise<void>;
+}
+
+export interface OAuthIdentitiesRepo {
+  findByProviderUserId(provider: string, providerUserId: string): Promise<OAuthIdentity | null>;
+  listByUserId(userId: number): Promise<OAuthIdentity[]>;
+  listAll(): Promise<OAuthIdentity[]>;
+  // Throws when the provider identity is already linked; login resolves the
+  // existing owner instead of rebinding it.
+  link(input: OAuthIdentityInput): Promise<OAuthIdentity>;
+  // Data-transfer restore may re-point an existing provider identity.
+  upsert(input: OAuthIdentityInput): Promise<OAuthIdentity>;
+  deleteByUserId(userId: number): Promise<void>;
+  deleteAll(): Promise<void>;
+}
+
+export interface OAuthStatesRepo {
+  create(state: OAuthState): Promise<void>;
+  // Atomically removes and returns the state when it belongs to the provider
+  // and has not expired.
+  consume(state: string, provider: string, now: string): Promise<OAuthState | null>;
+  deleteExpired(now: string): Promise<void>;
   deleteAll(): Promise<void>;
 }
 
@@ -717,6 +762,8 @@ export interface Repo {
   groups: GroupsRepo;
   accessRecords: AccessRecordsRepo;
   sessions: SessionsRepo;
+  oauthIdentities: OAuthIdentitiesRepo;
+  oauthStates: OAuthStatesRepo;
   usage: UsageRepo;
   webSearchUsage: WebSearchUsageRepo;
   performance: PerformanceRepo;

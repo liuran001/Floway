@@ -38,6 +38,11 @@ import type {
   Repo,
   OpenAIResponsesItemsRepo,
   OpenAIResponsesSnapshotsRepo,
+  OAuthIdentitiesRepo,
+  OAuthIdentity,
+  OAuthIdentityInput,
+  OAuthState,
+  OAuthStatesRepo,
   ScheduledMaintenanceRepo,
   SpilledFilesRepo,
   SiteSettings,
@@ -805,6 +810,135 @@ class SqlSessionsRepo implements SessionsRepo {
 
   async deleteAll(): Promise<void> {
     await this.db.prepare('DELETE FROM sessions').run();
+  }
+}
+
+interface OAuthIdentityRow {
+  id: number;
+  user_id: number;
+  provider: string;
+  provider_user_id: string;
+  created_at: string;
+}
+
+const OAUTH_IDENTITY_COLUMNS = 'id, user_id, provider, provider_user_id, created_at';
+
+const toOAuthIdentity = (row: OAuthIdentityRow): OAuthIdentity => ({
+  id: row.id,
+  userId: row.user_id,
+  provider: row.provider,
+  providerUserId: row.provider_user_id,
+  createdAt: row.created_at,
+});
+
+class SqlOAuthIdentitiesRepo implements OAuthIdentitiesRepo {
+  constructor(private db: SqlDatabase) {}
+
+  async findByProviderUserId(provider: string, providerUserId: string): Promise<OAuthIdentity | null> {
+    const row = await this.db
+      .prepare(`SELECT ${OAUTH_IDENTITY_COLUMNS} FROM user_oauth_identities WHERE provider = ? AND provider_user_id = ?`)
+      .bind(provider, providerUserId)
+      .first<OAuthIdentityRow>();
+    return row ? toOAuthIdentity(row) : null;
+  }
+
+  async listByUserId(userId: number): Promise<OAuthIdentity[]> {
+    const { results } = await this.db
+      .prepare(`SELECT ${OAUTH_IDENTITY_COLUMNS} FROM user_oauth_identities WHERE user_id = ? ORDER BY id`)
+      .bind(userId)
+      .all<OAuthIdentityRow>();
+    return results.map(toOAuthIdentity);
+  }
+
+  async listAll(): Promise<OAuthIdentity[]> {
+    const { results } = await this.db
+      .prepare(`SELECT ${OAUTH_IDENTITY_COLUMNS} FROM user_oauth_identities ORDER BY id`)
+      .all<OAuthIdentityRow>();
+    return results.map(toOAuthIdentity);
+  }
+
+  async link(input: OAuthIdentityInput): Promise<OAuthIdentity> {
+    const row = await this.db
+      .prepare(
+        `INSERT INTO user_oauth_identities (user_id, provider, provider_user_id, created_at)
+         VALUES (?, ?, ?, ?)
+         RETURNING ${OAUTH_IDENTITY_COLUMNS}`,
+      )
+      .bind(input.userId, input.provider, input.providerUserId, input.createdAt)
+      .first<OAuthIdentityRow>();
+    if (!row) throw new Error('link: insert returned no rows');
+    return toOAuthIdentity(row);
+  }
+
+  async upsert(input: OAuthIdentityInput): Promise<OAuthIdentity> {
+    const row = await this.db
+      .prepare(
+        `INSERT INTO user_oauth_identities (user_id, provider, provider_user_id, created_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (provider, provider_user_id) DO UPDATE SET
+           user_id = excluded.user_id,
+           created_at = excluded.created_at
+         RETURNING ${OAUTH_IDENTITY_COLUMNS}`,
+      )
+      .bind(input.userId, input.provider, input.providerUserId, input.createdAt)
+      .first<OAuthIdentityRow>();
+    if (!row) throw new Error('upsert: insert returned no rows');
+    return toOAuthIdentity(row);
+  }
+
+  async deleteByUserId(userId: number): Promise<void> {
+    await this.db.prepare('DELETE FROM user_oauth_identities WHERE user_id = ?').bind(userId).run();
+  }
+
+  async deleteAll(): Promise<void> {
+    await this.db.prepare('DELETE FROM user_oauth_identities').run();
+  }
+}
+
+interface OAuthStateRow {
+  state: string;
+  provider: string;
+  redirect_uri: string;
+  expires_at: string;
+  created_at: string;
+}
+
+const toOAuthState = (row: OAuthStateRow): OAuthState => ({
+  state: row.state,
+  provider: row.provider,
+  redirectUri: row.redirect_uri,
+  expiresAt: row.expires_at,
+  createdAt: row.created_at,
+});
+
+class SqlOAuthStatesRepo implements OAuthStatesRepo {
+  constructor(private db: SqlDatabase) {}
+
+  async create(state: OAuthState): Promise<void> {
+    await this.db
+      .prepare('INSERT INTO oauth_states (state, provider, redirect_uri, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(state.state, state.provider, state.redirectUri, state.expiresAt, state.createdAt)
+      .run();
+  }
+
+  async consume(state: string, provider: string, now: string): Promise<OAuthState | null> {
+    const row = await this.db
+      .prepare(
+        `DELETE FROM oauth_states
+         WHERE state = ? AND provider = ? AND expires_at > ?
+         RETURNING state, provider, redirect_uri, expires_at, created_at`,
+      )
+      .bind(state, provider, now)
+      .first<OAuthStateRow>();
+    return row ? toOAuthState(row) : null;
+  }
+
+  async deleteExpired(now: string): Promise<void> {
+    await this.db.prepare('DELETE FROM oauth_states WHERE expires_at <= ?').bind(now).run();
+  }
+
+  async deleteAll(): Promise<void> {
+    await this.db.prepare('DELETE FROM oauth_states').run();
   }
 }
 
@@ -1923,6 +2057,8 @@ export class SqlRepo implements Repo {
   groups: GroupsRepo;
   accessRecords: AccessRecordsRepo;
   sessions: SessionsRepo;
+  oauthIdentities: OAuthIdentitiesRepo;
+  oauthStates: OAuthStatesRepo;
   apiKeys: ApiKeyRepo;
   usage: UsageRepo;
   webSearchUsage: WebSearchUsageRepo;
@@ -1989,6 +2125,8 @@ export class SqlRepo implements Repo {
     this.groups = new SqlGroupsRepo(db);
     this.accessRecords = new SqlAccessRecordsRepo(db);
     this.sessions = new SqlSessionsRepo(db);
+    this.oauthIdentities = new SqlOAuthIdentitiesRepo(db);
+    this.oauthStates = new SqlOAuthStatesRepo(db);
     this.apiKeys = new SqlApiKeyRepo(db);
     this.usage = new SqlUsageRepo(db);
     this.webSearchUsage = new SqlWebSearchUsageRepo(db);

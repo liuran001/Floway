@@ -14,6 +14,7 @@ import { dumpRoutes } from './dump.ts';
 import { createGroup, deleteGroup, listGroups, setGroupMember, updateGroup } from './groups/routes.ts';
 import { createAlias, deleteAlias, listAliases, updateAlias } from './model-aliases/routes.ts';
 import { controlPlaneModels } from './models/routes.ts';
+import { listOAuthProviders, oauthCallback, oauthCallbackQuerySchema, startOAuth } from './oauth/routes.ts';
 import { performanceOverview } from './performance/routes.ts';
 import { createPluginRoutes, createPluginSdkRoutes, PLUGINS_API_BASE_PATH } from './plugins/routes.ts';
 import { createProxy, deleteProxy, listAllBackoffs, listProxies, listProxyBackoffs, listProxyOptions, resetProxyBackoffs, testProxy, updateProxy } from './proxies/routes.ts';
@@ -228,6 +229,11 @@ export const createControlPlaneRoutes = <const Registrations extends readonly An
     .post('/auth/login', zValidator('json', authLoginBody), authLogin)
     // Public read: the sign-in page renders the site name before authentication.
     .get('/api/site-settings', getSiteSettings)
+    // Public OAuth login: provider list, authorization redirect, and the
+    // callback exchange. Must stay above the control-plane auth middleware.
+    .get('/api/oauth/providers', listOAuthProviders)
+    .get('/api/oauth/:provider/start', startOAuth)
+    .get('/api/oauth/:provider', zValidator('query', oauthCallbackQuerySchema), oauthCallback)
     // Public read: self-hosted Plugin SDK bundle, skill guide, and metadata
     // carry only open-source host declarations so coding agents and developers
     // can fetch `skill.md` and download `@floway-dev/plugin-sdk` without credentials.

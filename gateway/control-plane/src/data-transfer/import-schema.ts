@@ -21,7 +21,7 @@ import {
   type UserPreferences,
   type WebSearchUsageRecord,
 } from '@floway-dev/gateway-contracts';
-import type { ApiKey, ClientSettingsRecord, Group, SiteSettings, User } from '@floway-dev/gateway-repo';
+import type { ApiKey, ClientSettingsRecord, Group, OAuthIdentityInput, SiteSettings, User } from '@floway-dev/gateway-repo';
 import { parseServerSecret, SEED_ADMIN_USER_ID } from '@floway-dev/gateway-repo';
 import type { WebSearchConfig } from '@floway-dev/gateway-web-search';
 import { parseWebSearchConfigStrict } from '@floway-dev/gateway-web-search';
@@ -56,6 +56,7 @@ export interface SerializedProxy {
 
 export interface ParsedImportData {
   users: User[];
+  oauthIdentities: OAuthIdentityInput[];
   userPreferences: Array<{ userId: number; preferences: UserPreferences }>;
   groups: Array<Group & { memberIds: number[] }>;
   accessRecords: AccessRecordInput[];
@@ -305,6 +306,16 @@ const userSchema = z.object({
   isAdmin: z.boolean({ error: 'isAdmin must be a boolean' }),
   deletedAt: nullableStringSchema('deletedAt'),
   createdAt: nonEmptyStringSchema('createdAt'),
+});
+
+const oauthIdentitySchema = parsedBy((value): OAuthIdentityInput => {
+  const wire = parseRecord(value, 'record must be an object');
+  return {
+    userId: parseValue(positiveIntegerSchema('userId'), wire.userId),
+    provider: parseValue(z.string({ error: 'provider must be a string' }).regex(/^[a-z0-9][a-z0-9-]*$/, { error: 'provider must match ^[a-z0-9][a-z0-9-]*$' }), wire.provider),
+    providerUserId: parseValue(nonEmptyStringSchema('providerUserId'), wire.providerUserId),
+    createdAt: parseValue(nonEmptyStringSchema('createdAt'), wire.createdAt),
+  };
 });
 
 const userPreferencesSchema = z.object({
@@ -641,6 +652,25 @@ export const parseImportData = async (
     return { type: 'invalid', error: 'invalid users: payload must include user 1 (the primary administrator)' };
   }
   const userIds = new Set(users.records.map(user => user.id));
+  const oauthIdentities = parseCollection('oauthIdentities', oauthIdentitySchema, value.oauthIdentities, {
+    arrayError: 'oauthIdentities must be an array',
+    optional: true,
+    validateInput: (input, _index, prior) => {
+      try {
+        const wire = parseRecord(input, 'record must be an object');
+        const userId = parseValue(positiveIntegerSchema('userId'), wire.userId);
+        const provider = parseValue(nonEmptyStringSchema('provider'), wire.provider);
+        const providerUserId = parseValue(nonEmptyStringSchema('providerUserId'), wire.providerUserId);
+        if (!userIds.has(userId)) return `user ${userId} does not match any user in the payload`;
+        return prior.some(candidate => candidate.provider === provider && candidate.providerUserId === providerUserId)
+          ? `duplicate identity ${provider}:${providerUserId}`
+          : null;
+      } catch (cause) {
+        return messageFor(cause);
+      }
+    },
+  });
+  if (oauthIdentities.type === 'invalid') return oauthIdentities;
   const userPreferences = parseCollection('userPreferences', userPreferencesSchema, value.userPreferences, {
     arrayError: 'userPreferences must be an array',
     optional: true,
@@ -773,6 +803,7 @@ export const parseImportData = async (
     type: 'ok',
     data: {
       users: users.records,
+      oauthIdentities: oauthIdentities.records,
       userPreferences: userPreferences.records,
       groups: groups.records,
       accessRecords: accessRecords.records,

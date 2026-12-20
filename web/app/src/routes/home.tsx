@@ -1,6 +1,6 @@
 import { redirect } from 'react-router';
 
-import { login as loginWithPassword } from '../api/auth';
+import { getOAuthProviders, login as loginWithPassword } from '../api/auth';
 import { getSessionToken } from '../auth/session';
 import { LoginForm, type LoginActionData } from '../components/login-form';
 import { useAuthStore } from '../stores/auth-store';
@@ -10,7 +10,8 @@ import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
 
 export async function clientLoader() {
   if (getSessionToken()) throw redirect('/dashboard/playground');
-  return null;
+  const providers = await getOAuthProviders();
+  return { oauthProviders: providers.error ? [] : providers.data.providers };
 }
 
 export async function clientAction({
@@ -34,11 +35,11 @@ export async function clientAction({
   throw redirect('/dashboard/playground');
 }
 
-export default function Home() {
+export default function Home({ loaderData }: Route.ComponentProps) {
   return (
     <ScrollArea axes="vertical" className="h-[100dvh]" contentClassName="h-full" noTabIndex>
       <main className={`grid ${SCROLLPORT_FILL_CLASS} place-items-center p-6 max-[520px]:p-4`}>
-        <LoginForm />
+        <LoginForm oauthProviders={loaderData.oauthProviders} />
       </main>
     </ScrollArea>
   );

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useFetcher } from 'react-router';
 
+import type { OAuthProviderInfo } from '../api/auth';
 import { Trans, useTranslation } from '../i18n/translation';
 import { FlowayLogo } from './logo';
 import { Input, CONTROL_ROW_CLASS, OutcomeMessageBar, Panel } from '@floway-dev/web-ui';
@@ -40,7 +41,7 @@ export interface LoginActionData {
   credentials: boolean;
 }
 
-export function LoginForm() {
+export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: readonly OAuthProviderInfo[] }) {
   const { t } = useTranslation();
   const fetcher = useFetcher<LoginActionData>();
   const isSubmitting = fetcher.state !== 'idle';
@@ -140,6 +141,31 @@ export function LoginForm() {
         >
           {t('auth.login.submit')}
         </Button>
+
+        {oauthProviders.length > 0 && (
+          <>
+            <div className="flex items-center gap-3 text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2" aria-hidden="true">
+              <span className="h-px flex-1 bg-fui-stroke1" />
+              <span>{t('auth.oauth.divider')}</span>
+              <span className="h-px flex-1 bg-fui-stroke1" />
+            </div>
+            <div className="grid gap-2.5">
+              {oauthProviders.map(provider => (
+                <Button
+                  key={provider.id}
+                  appearance="secondary"
+                  className={`w-full ${CONTROL_ROW_CLASS}`}
+                  onClick={() => {
+                    window.location.assign(`/api/oauth/${encodeURIComponent(provider.id)}/start`);
+                  }}
+                  type="button"
+                >
+                  {t('auth.oauth.continueWith', { provider: provider.name })}
+                </Button>
+              ))}
+            </div>
+          </>
+        )}
 
         <p className="m-0 text-center text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2">
           <Trans

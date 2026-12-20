@@ -44,16 +44,20 @@ const resolveLoginUser = async (c: CtxWithJson<typeof authLoginBody>): Promise<U
   return user;
 };
 
-export const authLogin = async (c: CtxWithJson<typeof authLoginBody>) => {
-  const user = await resolveLoginUser(c);
-  if (!user) return c.json({ error: 'Invalid username or password' }, 401);
+export const issueSessionResponse = async (user: User) => {
   const repo = getRepo();
   const [session, capabilities, preferences] = await Promise.all([
     repo.sessions.create(user.id),
     sessionCapabilities(user),
     repo.userPreferences.get(user.id),
   ]);
-  return c.json({ token: session.id, user: userToSessionWire(user, capabilities, preferences) });
+  return { token: session.id, user: userToSessionWire(user, capabilities, preferences) };
+};
+
+export const authLogin = async (c: CtxWithJson<typeof authLoginBody>) => {
+  const user = await resolveLoginUser(c);
+  if (!user) return c.json({ error: 'Invalid username or password' }, 401);
+  return c.json(await issueSessionResponse(user));
 };
 
 export const authLogout = async (c: AuthedContext) => {

@@ -58,6 +58,15 @@ const en = {
         submit: 'Sign in',
         genericError: 'Unable to sign in. Check the gateway and try again.',
       },
+      oauth: {
+        divider: 'or continue with',
+        continueWith: 'Continue with {{provider}}',
+        callbackTitle: 'Signing in',
+        completing: 'Completing sign-in…',
+        missingCode: 'The OAuth callback is missing a code or state. Start sign-in again.',
+        callbackError: 'Unable to complete sign-in. Try again.',
+        backToSignIn: 'Back to sign in',
+      },
       logout: {
         label: 'Sign out',
         title: 'Sign out of Floway?',
@@ -1762,6 +1771,8 @@ const en = {
         imported: {
           users_one: '{{count, number}} user',
           users_other: '{{count, number}} users',
+          oauthIdentities_one: '{{count, number}} OAuth identity',
+          oauthIdentities_other: '{{count, number}} OAuth identities',
           apiKeys_one: '{{count, number}} API key',
           apiKeys_other: '{{count, number}} API keys',
           upstreams_one: '{{count, number}} upstream',
@@ -1784,6 +1795,7 @@ const en = {
         errorReadFile: 'The selected backup file could not be read.',
         previewLabel: {
           users: 'Users',
+          oauthIdentities: 'OAuth identities',
           apiKeys: 'API keys',
           upstreams: 'Upstreams',
           proxies: 'Proxies',

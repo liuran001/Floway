@@ -1,3 +1,5 @@
+import { argon2idAsync } from '@noble/hashes/argon2.js';
+import { compare as compareBcrypt } from 'bcryptjs';
 import { decodeForgivingBase64, encodeBase64 } from '@floway-dev/json-shared';
 import { timingSafeEqual } from '@floway-dev/platform';
 
@@ -26,10 +28,60 @@ export const hashPassword = async (plaintext: string): Promise<string> => {
   return `${PASSWORD_HASH_SCHEME}$${ITERATIONS}$${encodeBase64(salt)}$${encodeBase64(bits)}`;
 };
 
+export const isLegacyPasswordHash = (encoded: string): boolean =>
+  encoded.startsWith('$2a$') || encoded.startsWith('$2b$') || encoded.startsWith('$2y$') || encoded.startsWith('$argon2id$');
+
+const decodeBase64Any = (value: string): Uint8Array => {
+  const standard = value.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = standard + '='.repeat((4 - (standard.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+};
+
+const verifyArgon2id = async (plaintext: string, encoded: string): Promise<boolean> => {
+  const parts = encoded.split('$');
+  if (parts.length !== 6 || parts[1] !== 'argon2id') return false;
+  const params = new Map<string, number>();
+  for (const pair of parts[3]!.split(',')) {
+    const [key, raw] = pair.split('=');
+    if (!key || raw === undefined) return false;
+    const value = Number(raw);
+    if (!Number.isInteger(value) || value < 0) return false;
+    params.set(key, value);
+  }
+  const t = params.get('t');
+  const m = params.get('m');
+  const p = params.get('p');
+  if (t === undefined || m === undefined || p === undefined || t < 1 || m < 1 || p < 1 || m > 4 * 1024 * 1024 || p > 64) return false;
+  let salt: Uint8Array;
+  let expected: Uint8Array;
+  try {
+    salt = decodeBase64Any(parts[4]!);
+    expected = decodeBase64Any(parts[5]!);
+  } catch {
+    return false;
+  }
+  if (salt.length < 8 || expected.length < 16 || expected.length > 128) return false;
+  const version = parts[2] === 'v=19' ? 0x13 : parts[2] === 'v=16' ? 0x10 : null;
+  if (version === null) return false;
+  const actual = await argon2idAsync(utf8.encode(plaintext), salt, { t, m, p, version, dkLen: expected.length });
+  return timingSafeEqual(actual, expected);
+};
+
 // Returns false on any structural failure of the encoded string. The caller
 // presents the same response either way; surfacing the parse error would only
 // help an attacker distinguish "no such user" from "stored hash corrupted".
 export const verifyPassword = async (plaintext: string, encoded: string): Promise<boolean> => {
+  if (encoded.startsWith('$2a$') || encoded.startsWith('$2b$') || encoded.startsWith('$2y$')) {
+    try {
+      return await compareBcrypt(plaintext, encoded);
+    } catch {
+      return false;
+    }
+  }
+  if (encoded.startsWith('$argon2id$')) return verifyArgon2id(plaintext, encoded);
   const parts = encoded.split('$');
   if (parts.length !== 4 || parts[0] !== PASSWORD_HASH_SCHEME) return false;
   const iters = Number(parts[1]);

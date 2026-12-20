@@ -17,6 +17,7 @@ export const userToSessionWire = (
   id: user.id,
   username: user.username,
   isAdmin: user.isAdmin,
+  ...(user.passwordChangeRequired === true ? { passwordChangeRequired: true } : {}),
   preferences,
   ...capabilities,
 });

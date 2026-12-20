@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { changeOwnPassword, updateOwnPreferences } from '../api/auth';
 import { api, callApi } from '../api/client';
 import { getClientSettings, putOwnClientSettings, type ClientSettingsSnapshot } from '../api/client-settings';
+import { AccountSecuritySection } from '../components/account-security';
 import { codexPreviewFromModelsResult, type CodexModelsPreview } from '../components/client-settings/codex-auto-approval-card';
 import { ClientSettingsSection } from '../components/client-settings/section';
 import { ClientSettingsSectionHeader } from '../components/client-settings/section-header';
@@ -93,6 +94,7 @@ export async function clientAction({
 export default function DashboardSettings({ loaderData }: Route.ComponentProps) {
   const { t } = useTranslation();
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [securityOpen, setSecurityOpen] = useState(false);
 
   return (
     <section className="dashboard-page max-w-[960px]">
@@ -109,6 +111,13 @@ export default function DashboardSettings({ loaderData }: Route.ComponentProps) 
           icon={<LockClosed24Regular />}
           onClick={() => setPasswordOpen(true)}
         />
+        <SettingsCard
+          description={t('settings.account.twoFactor.manageDescription')}
+          header={t('settings.account.twoFactor.manageTitle')}
+          icon={<LockClosed24Regular />}
+          onClick={() => setSecurityOpen(value => !value)}
+        />
+        {securityOpen && <AccountSecuritySection />}
 
         <ClientSettingsSectionHeader scope="user" />
         {loaderData.clientSettingsError

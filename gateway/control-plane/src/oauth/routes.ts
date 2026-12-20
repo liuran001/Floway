@@ -1,7 +1,7 @@
 import type { Context } from 'hono';
 import { z } from 'zod';
 
-import { issueSessionResponse } from '../auth/routes.ts';
+import { issueSessionResponse } from '../auth/session.ts';
 import { USERNAME_PATTERN } from '../schemas.ts';
 import {
   getOAuthProvider,

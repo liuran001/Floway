@@ -1,6 +1,7 @@
 import { azureWebEn } from '@floway-dev/upstream-azure-web/locales/en';
 import { chatgptWebEn } from '@floway-dev/upstream-chatgpt-web/locales/en';
 import { claudeCodeWebEn } from '@floway-dev/upstream-claude-code-web/locales/en';
+import { cloudflareWebEn } from '@floway-dev/upstream-cloudflare-web/locales/en';
 import { copilotWebEn } from '@floway-dev/upstream-copilot-web/locales/en';
 import { customWebEn } from '@floway-dev/upstream-custom-web/locales/en';
 import { kimiCodeWebEn } from '@floway-dev/upstream-kimi-code-web/locales/en';
@@ -10,6 +11,7 @@ import { vertexWebEn } from '@floway-dev/upstream-vertex-web/locales/en';
 export const upstreamVendorsEn = {
   custom: customWebEn,
   azure: azureWebEn,
+  cloudflare: cloudflareWebEn,
   vertex: vertexWebEn,
   copilot: copilotWebEn,
   chatgpt: chatgptWebEn,

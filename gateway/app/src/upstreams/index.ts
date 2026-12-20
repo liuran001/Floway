@@ -2,6 +2,7 @@ import { upstreamRegistry } from '@floway-dev/upstream';
 import { azureControlPlaneRegistration } from '@floway-dev/upstream-azure-control-plane';
 import { chatgptControlPlaneRegistration } from '@floway-dev/upstream-chatgpt-control-plane';
 import { claudeCodeControlPlaneRegistration } from '@floway-dev/upstream-claude-code-control-plane';
+import { cloudflareControlPlaneRegistration } from '@floway-dev/upstream-cloudflare-control-plane';
 import { copilotControlPlaneRegistration } from '@floway-dev/upstream-copilot-control-plane';
 import { customControlPlaneRegistration } from '@floway-dev/upstream-custom-control-plane';
 import { kimiCodeControlPlaneRegistration } from '@floway-dev/upstream-kimi-code-control-plane';
@@ -17,6 +18,7 @@ export const BUILTIN_UPSTREAM_REGISTRATIONS = [
   copilotControlPlaneRegistration,
   customControlPlaneRegistration,
   azureControlPlaneRegistration,
+  cloudflareControlPlaneRegistration,
   vertexControlPlaneRegistration,
   chatgptControlPlaneRegistration,
   claudeCodeControlPlaneRegistration,

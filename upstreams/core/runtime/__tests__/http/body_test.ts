@@ -89,6 +89,23 @@ describe('serializeHttpRequestBody', () => {
     }, [])).toThrow(TypeError);
   });
 
+  test('passes raw byte bodies through unchanged and stamps mediaType content-type when absent', () => {
+    const bytes = new Uint8Array([0xff, 0x00, 0x7f, 0x80]);
+    const bare = serializeHttpRequestBody({ kind: 'bytes', bytes }, []);
+    expect(bare.body).toEqual(bytes);
+    expect(getHeader(bare.headers, 'content-type')).toBeUndefined();
+
+    const typed = serializeHttpRequestBody({ kind: 'bytes', bytes, mediaType: 'audio/wav' }, []);
+    expect(typed.body).toEqual(bytes);
+    expect(getHeader(typed.headers, 'content-type')).toBe('audio/wav');
+
+    const explicit = serializeHttpRequestBody(
+      { kind: 'bytes', bytes, mediaType: 'audio/wav' },
+      [['content-type', 'application/octet-stream']],
+    );
+    expect(getHeader(explicit.headers, 'content-type')).toBe('application/octet-stream');
+  });
+
   test('encodes JSON body as streaming ReplayableBody, stamps content-type when absent, and replays identically', async () => {
     const wire = serializeHttpRequestBody({ kind: 'json', value: { hello: 'world', n: 42 } }, []);
     expect(getHeader(wire.headers, 'content-type')).toBe('application/json');

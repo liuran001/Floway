@@ -104,7 +104,12 @@ export const updateUser = async (c: CtxWithJson<typeof updateUserBody>) => {
   }
   const overrides: Partial<User> = {};
   if (body.username !== undefined) overrides.username = body.username;
-  if (body.password !== undefined) overrides.passwordHash = await hashPassword(body.password);
+  if (body.password !== undefined) {
+    overrides.passwordHash = await hashPassword(body.password);
+    overrides.passwordChangeRequired = body.passwordChangeRequired ?? false;
+  } else if (body.passwordChangeRequired !== undefined) {
+    overrides.passwordChangeRequired = body.passwordChangeRequired;
+  }
   if (body.isAdmin !== undefined) overrides.isAdmin = body.isAdmin;
   const next: User = { ...existing, ...overrides };
   await repo.users.save(next, body.groupIds);
@@ -139,6 +144,9 @@ export const deleteUser = async (c: AuthedContext) => {
   await repo.groups.deleteMembershipsByUserId(id);
   await repo.accessRecords.deleteByPrincipal({ kind: 'user', id });
   await repo.oauthIdentities.deleteByUserId(id);
+  await repo.userTotp.delete(id);
+  await repo.userRecoveryCodes.deleteByUserId(id);
+  await repo.userPasskeys.deleteByUserId(id);
   const ok = await repo.users.softDelete(id);
   if (!ok) return c.json({ error: 'User not found' }, 404);
   return c.json({ ok: true });
@@ -177,7 +185,7 @@ export const changeOwnPassword = async (c: CtxWithJson<typeof changeOwnPasswordB
     return c.json({ error: 'Current password is incorrect' }, 400);
   }
 
-  await repo.users.save({ ...user, passwordHash: await hashPassword(newPassword) });
+  await repo.users.save({ ...user, passwordHash: await hashPassword(newPassword), passwordChangeRequired: false });
   await repo.sessions.deleteByUserIdExcept(user.id, sessionId);
   return c.json({ ok: true });
 };

@@ -62,6 +62,35 @@ export const authLoginBody = z.object({
   password: z.string().max(1024),
 });
 
+export const authLoginTwoFactorBody = z.object({
+  challengeToken: z.string().min(1).max(512),
+  code: z.string().min(1).max(128),
+});
+
+export const passkeyAuthOptionsBody = z.object({
+  username: z.string().max(64).exactOptional(),
+});
+
+export const passkeyAuthVerifyBody = z.object({
+  challengeKey: z.string().min(1).max(512),
+  response: z.unknown(),
+});
+
+export const passkeyRegisterVerifyBody = z.object({
+  challengeKey: z.string().min(1).max(512),
+  response: z.unknown(),
+  name: z.string().trim().min(1).max(64).exactOptional(),
+});
+
+export const totpEnableBody = z.object({
+  code: z.string().min(1).max(32),
+});
+
+export const totpDisableBody = z.object({
+  code: z.string().min(1).max(128).exactOptional(),
+  password: passwordSchema.exactOptional(),
+}).refine(body => body.code !== undefined || body.password !== undefined, { message: 'Provide a TOTP/recovery code or your password.' });
+
 // --- users ---
 
 export const USERNAME_PATTERN = /^[a-zA-Z0-9_.\-]{1,64}$/;
@@ -80,6 +109,7 @@ export const updateUserBody = z.object({
   password: passwordSchema.exactOptional(),
   isAdmin: z.boolean().exactOptional(),
   groupIds: z.array(z.number().int().positive()).exactOptional(),
+  passwordChangeRequired: z.boolean().exactOptional(),
 });
 
 const groupMemberIdsSchema = z.array(z.number().int().positive())
@@ -469,7 +499,7 @@ export const siteSettingsBody = z.object({
 
 // Bump EXPORT_VERSION unconditionally whenever the export/import payload schema
 // changes; incrementing this version never requires human approval.
-export const EXPORT_VERSION = 36;
+export const EXPORT_VERSION = 37;
 
 export const importBody = z.object({
   version: z.literal(EXPORT_VERSION, {

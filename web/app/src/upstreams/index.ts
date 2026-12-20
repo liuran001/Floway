@@ -21,6 +21,7 @@ import { useUserPreferences } from '../stores/use-preferences';
 import { azureWebMeta } from '@floway-dev/upstream-azure-web/meta';
 import { chatgptWebMeta } from '@floway-dev/upstream-chatgpt-web/meta';
 import { claudeCodeWebMeta } from '@floway-dev/upstream-claude-code-web/meta';
+import { cloudflareWebMeta } from '@floway-dev/upstream-cloudflare-web/meta';
 import { copilotWebMeta } from '@floway-dev/upstream-copilot-web/meta';
 import { customWebMeta } from '@floway-dev/upstream-custom-web/meta';
 import { kimiCodeWebMeta } from '@floway-dev/upstream-kimi-code-web/meta';
@@ -118,6 +119,11 @@ const azureEditor = createPreloadableBuiltinEditor(
     ConfigSection: module.AzureConfig as ConfigSectionComponent,
   })),
 );
+const cloudflareEditor = createPreloadableBuiltinEditor(
+  () => import('@floway-dev/upstream-cloudflare-web/config-section').then(module => ({
+    ConfigSection: module.CloudflareConfig as ConfigSectionComponent,
+  })),
+);
 const vertexEditor = createPreloadableBuiltinEditor(
   () => import('@floway-dev/upstream-vertex-web/config-section').then(module => ({
     ConfigSection: module.VertexConfig as ConfigSectionComponent,
@@ -152,6 +158,7 @@ const ollamaEditor = createPreloadableBuiltinEditor(
 const BUILTIN_EDITOR_PRELOADERS: Readonly<Record<string, () => Promise<void>>> = {
   [customWebMeta.kind]: customEditor.preload,
   [azureWebMeta.kind]: azureEditor.preload,
+  [cloudflareWebMeta.kind]: cloudflareEditor.preload,
   [vertexWebMeta.kind]: vertexEditor.preload,
   [copilotWebMeta.kind]: copilotEditor.preload,
   [chatgptWebMeta.kind]: chatgptEditor.preload,
@@ -165,6 +172,7 @@ const BUILTIN_EDITOR_PRELOADERS: Readonly<Record<string, () => Promise<void>>> =
 const BUILTIN_UPSTREAM_WEB_REGISTRATIONS: readonly AnyUpstreamWebRegistration[] = [
   { ...customWebMeta, ...customEditor.sections },
   { ...azureWebMeta, ...azureEditor.sections },
+  { ...cloudflareWebMeta, ...cloudflareEditor.sections },
   { ...vertexWebMeta, ...vertexEditor.sections },
   { ...copilotWebMeta, ...copilotEditor.sections },
   { ...chatgptWebMeta, ...chatgptEditor.sections },

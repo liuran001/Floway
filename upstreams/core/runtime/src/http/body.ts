@@ -174,5 +174,12 @@ export const serializeHttpRequestBody = (
       body: toOwnedBytes(textEncoder.encode(body.text)),
       headers,
     };
+  case 'bytes':
+    return {
+      body: toOwnedBytes(body.bytes),
+      headers: body.mediaType !== undefined && body.mediaType.trim() !== '' && !hasHeader(headers, 'content-type')
+        ? setHeader(headers, 'content-type', body.mediaType)
+        : headers,
+    };
   }
 };

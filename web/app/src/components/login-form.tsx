@@ -1,8 +1,10 @@
+import { startAuthentication } from '@simplewebauthn/browser';
 import { useState, type FormEvent } from 'react';
 import { useFetcher } from 'react-router';
 
-import type { OAuthProviderInfo } from '../api/auth';
+import { getPasskeyLoginOptions, verifyPasskeyLogin, type OAuthProviderInfo } from '../api/auth';
 import { Trans, useTranslation } from '../i18n/translation';
+import { useAuthStore } from '../stores/auth-store';
 import { FlowayLogo } from './logo';
 import { Input, CONTROL_ROW_CLASS, OutcomeMessageBar, Panel } from '@floway-dev/web-ui';
 import { Button, Field } from '@floway-dev/web-winui';
@@ -39,6 +41,7 @@ export interface LoginActionData {
   error: string;
   /** Whether the gateway rejected the credentials rather than failing to answer. */
   credentials: boolean;
+  requiresTwoFactor?: { challengeToken: string };
 }
 
 export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: readonly OAuthProviderInfo[] }) {
@@ -51,12 +54,22 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
   // response it reports are painted together.
   const [serverError, setServerError] = useState<string | null>(null);
   const [credentialError, setCredentialError] = useState<string | null>(null);
+  const [twoFactorToken, setTwoFactorToken] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState('');
   const [reportedResponse, setReportedResponse] = useState(fetcher.data);
   if (reportedResponse !== fetcher.data) {
     setReportedResponse(fetcher.data);
     const failure = fetcher.data?.ok === false ? fetcher.data : null;
-    setServerError(failure && !failure.credentials ? failure.error : null);
-    setCredentialError(failure?.credentials === true ? failure.error : null);
+    if (failure?.requiresTwoFactor) {
+      setTwoFactorToken(failure.requiresTwoFactor.challengeToken);
+      setServerError(null);
+      setCredentialError(null);
+      setTotpCode('');
+    } else {
+      setTwoFactorToken(null);
+      setServerError(failure && !failure.credentials && failure.error !== '' ? failure.error : null);
+      setCredentialError(failure?.credentials === true ? failure.error : null);
+    }
   }
 
   const [values, setValues] = useState<LoginFormValues>({ username: '', password: '' });
@@ -71,13 +84,27 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSubmitting) return;
+    if (twoFactorToken !== null) {
+      if (totpCode.trim() === '') {
+        setCredentialError('auth.login.totpRequired');
+        return;
+      }
+      void fetcher.submit(
+        {
+          challengeToken: twoFactorToken,
+          code: totpCode.trim(),
+        },
+        { method: 'post' },
+      );
+      return;
+    }
     setSubmitted(true);
     const nextErrors = validateLoginForm(values);
     setErrors(nextErrors);
     if (nextErrors.username || nextErrors.password) return;
     // The submit button stays focusable while in flight (disabledFocusable),
     // so the form's own submission path stays open.
-    if (isSubmitting) return;
     void fetcher.submit(
       {
         username: values.username.trim(),
@@ -87,8 +114,35 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
     );
   };
 
+  const handlePasskeyLogin = async () => {
+    if (isSubmitting) return;
+    setServerError(null);
+    setCredentialError(null);
+    const optionsResult = await getPasskeyLoginOptions(values.username.trim() || undefined);
+    if (optionsResult.error) {
+      setServerError(optionsResult.error.message || 'auth.login.genericError');
+      return;
+    }
+    try {
+      const response = await startAuthentication({ optionsJSON: optionsResult.data.options as never });
+      const verifyResult = await verifyPasskeyLogin({
+        challengeKey: optionsResult.data.challengeKey,
+        response,
+      });
+      if (verifyResult.error) {
+        setServerError(verifyResult.error.message || 'auth.login.genericError');
+        return;
+      }
+      useAuthStore.getState().primeFromLogin(verifyResult.data);
+      window.location.assign(verifyResult.data.user.passwordChangeRequired ? '/change-password' : '/dashboard/playground');
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : 'auth.login.genericError');
+    }
+  };
+
   const usernameError = errors.username;
   const passwordMessage = errors.password ?? credentialError ?? null;
+  const passkeySupported = typeof window !== 'undefined' && 'PublicKeyCredential' in window;
 
   return (
     <Panel className="relative w-[min(440px,100%)]">
@@ -102,6 +156,50 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
         className="mx-auto grid w-full max-w-full gap-5"
         onSubmit={handleSubmit}
       >
+        {twoFactorToken !== null
+          ? (
+              <>
+                <p className="m-0 text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2">
+                  {t('auth.login.totpHint')}
+                </p>
+                <Field
+                  label={t('auth.login.totpCode')}
+                  validationMessage={credentialError === null ? undefined : t(credentialError)}
+                  validationState={credentialError === null ? 'none' : 'error'}
+                >
+                  <Input
+                    autoComplete="one-time-code"
+                    autoFocus
+                    disabled={isSubmitting}
+                    name="code"
+                    onChange={(_, data) => setTotpCode(data.value)}
+                    value={totpCode}
+                  />
+                </Field>
+                <Button
+                  appearance="primary"
+                  className={`mt-3.5 w-full ${CONTROL_ROW_CLASS}`}
+                  disabledFocusable={isSubmitting}
+                  type="submit"
+                >
+                  {t('auth.login.verify')}
+                </Button>
+                <Button
+                  appearance="secondary"
+                  className={`w-full ${CONTROL_ROW_CLASS}`}
+                  onClick={() => {
+                    setTwoFactorToken(null);
+                    setTotpCode('');
+                    setCredentialError(null);
+                  }}
+                  type="button"
+                >
+                  {t('auth.login.back')}
+                </Button>
+              </>
+            )
+          : (
+              <>
         <Field
           label={t('auth.login.username')}
           validationMessage={usernameError ? t(usernameError) : undefined}
@@ -142,6 +240,18 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
           {t('auth.login.submit')}
         </Button>
 
+        {passkeySupported && (
+          <Button
+            appearance="secondary"
+            className={`w-full ${CONTROL_ROW_CLASS}`}
+            disabledFocusable={isSubmitting}
+            onClick={() => void handlePasskeyLogin()}
+            type="button"
+          >
+            {t('auth.login.passkey')}
+          </Button>
+        )}
+
         {oauthProviders.length > 0 && (
           <>
             <div className="flex items-center gap-3 text-fui-base200 leading-[var(--lineHeightBase300)] text-fui-fg2" aria-hidden="true">
@@ -177,6 +287,8 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
             }}
           />
         </p>
+              </>
+            )}
       </form>
 
       {serverError && (

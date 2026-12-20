@@ -1,6 +1,6 @@
 import { redirect } from 'react-router';
 
-import { getOAuthProviders, login as loginWithPassword } from '../api/auth';
+import { getOAuthProviders, login as loginWithPassword, loginTwoFactor } from '../api/auth';
 import { getSessionToken } from '../auth/session';
 import { LoginForm, type LoginActionData } from '../components/login-form';
 import { useAuthStore } from '../stores/auth-store';
@@ -18,6 +18,22 @@ export async function clientAction({
   request,
 }: Route.ClientActionArgs): Promise<LoginActionData | Response> {
   const formData = await request.formData();
+  const challengeToken = String(formData.get('challengeToken') ?? '');
+  if (challengeToken !== '') {
+    const code = String(formData.get('code') ?? '').trim();
+    const result = await loginTwoFactor({ challengeToken, code });
+    if (result.error) {
+      return {
+        ok: false,
+        values: { username: '' },
+        error: result.error.message || 'auth.login.genericError',
+        credentials: false,
+      };
+    }
+    useAuthStore.getState().primeFromLogin(result.data);
+    throw redirect(result.data.user.passwordChangeRequired ? '/change-password' : '/dashboard/playground');
+  }
+
   const username = String(formData.get('username') ?? '').trim();
   const password = String(formData.get('password') ?? '');
 
@@ -30,9 +46,18 @@ export async function clientAction({
       credentials: result.error.status === 401,
     };
   }
+  if ('requiresTwoFactor' in result.data) {
+    return {
+      ok: false,
+      values: { username },
+      error: '',
+      credentials: false,
+      requiresTwoFactor: { challengeToken: result.data.challengeToken },
+    };
+  }
 
   useAuthStore.getState().primeFromLogin(result.data);
-  throw redirect('/dashboard/playground');
+  throw redirect(result.data.user.passwordChangeRequired ? '/change-password' : '/dashboard/playground');
 }
 
 export default function Home({ loaderData }: Route.ComponentProps) {

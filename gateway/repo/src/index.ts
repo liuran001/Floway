@@ -79,9 +79,18 @@ export type {
   UpstreamResponsesStateBackend,
   UpstreamResponsesStateMatch,
   UpstreamResponsesStateRepo,
+  AuthChallenge,
+  AuthChallengesRepo,
   User,
   UserDirectory,
+  UserPasskey,
+  UserPasskeyInput,
+  UserPasskeysRepo,
   UserPreferencesRepo,
+  UserRecoveryCode,
+  UserRecoveryCodesRepo,
+  UserTotp,
+  UserTotpRepo,
 } from './types.ts';
 export { serializeStoredConfig, serializeStoredState } from './upstreams/json.ts';
 export {

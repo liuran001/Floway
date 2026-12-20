@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { USERNAME_PATTERN } from '../schemas.ts';
 import { isRecord } from '../shared/field-validators.ts';
-import { PASSWORD_HASH_SCHEME } from '../shared/passwords.ts';
+import { isLegacyPasswordHash, PASSWORD_HASH_SCHEME } from '../shared/passwords.ts';
 import { parseUpstreamIdsValue } from '../shared/upstream-ids.ts';
 import { accessRecordInputSchema } from '@floway-dev/gateway-access-control';
 import type { AccessRecordInput } from '@floway-dev/gateway-access-control';
@@ -298,14 +298,15 @@ const userSchema = z.object({
   username: z.string({ error: 'username must match ^[a-zA-Z0-9_.-]{1,64}$' })
     .regex(USERNAME_PATTERN, { error: 'username must match ^[a-zA-Z0-9_.-]{1,64}$' }),
   passwordHash: z.union([
-    z.string().refine(value => value.startsWith(`${PASSWORD_HASH_SCHEME}$`), {
-      error: `passwordHash must be null or start with ${PASSWORD_HASH_SCHEME}$`,
+    z.string().refine(value => value.startsWith(`${PASSWORD_HASH_SCHEME}$`) || isLegacyPasswordHash(value), {
+      error: `passwordHash must be null, start with ${PASSWORD_HASH_SCHEME}$, or be a supported legacy hash`,
     }),
     z.null(),
-  ], { error: `passwordHash must be null or start with ${PASSWORD_HASH_SCHEME}$` }),
+  ], { error: `passwordHash must be null, start with ${PASSWORD_HASH_SCHEME}$, or be a supported legacy hash` }),
   isAdmin: z.boolean({ error: 'isAdmin must be a boolean' }),
   deletedAt: nullableStringSchema('deletedAt'),
   createdAt: nonEmptyStringSchema('createdAt'),
+  passwordChangeRequired: z.boolean({ error: 'passwordChangeRequired must be a boolean' }).exactOptional(),
 });
 
 const oauthIdentitySchema = parsedBy((value): OAuthIdentityInput => {

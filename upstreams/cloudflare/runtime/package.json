@@ -1,0 +1,24 @@
+{
+  "name": "@floway-dev/upstream-cloudflare",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": { "import": "./src/index.ts", "types": "./src/index.ts" }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@floway-dev/json-shared": "workspace:*",
+    "@floway-dev/pipeline": "workspace:*",
+    "@floway-dev/protocols": "workspace:*",
+    "@floway-dev/upstream": "workspace:*",
+    "@floway-dev/upstream-cloudflare-shared": "workspace:*",
+    "@floway-dev/upstream-shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@floway-dev/http": "workspace:*",
+    "@floway-dev/test-utils": "workspace:*"
+  }
+}

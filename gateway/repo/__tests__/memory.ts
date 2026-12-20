@@ -20,6 +20,8 @@ import type {
   ApiKeyRepo,
   ApiKeyUpdate,
   AccessRecordsRepo,
+  AuthChallenge,
+  AuthChallengesRepo,
   ExpirationDomain,
   ExpirationSweepCompletion,
   ExpirationSweepClaim,
@@ -84,8 +86,15 @@ import type {
   User,
   UserDirectory,
   GroupMembership,
+  UserPasskey,
+  UserPasskeyInput,
+  UserPasskeysRepo,
   UserPreferencesRepo,
+  UserRecoveryCode,
+  UserRecoveryCodesRepo,
   UsersRepo,
+  UserTotp,
+  UserTotpRepo,
 } from '../src/types.ts';
 import { serializeStoredState } from '../src/upstreams/json.ts';
 import { partitionMonitoringOverviewRecords } from './monitoring-overview-oracle.ts';
@@ -607,6 +616,164 @@ class MemoryOAuthStatesRepo implements OAuthStatesRepo {
 
   deleteAll(): Promise<void> {
     this.states.clear();
+    return Promise.resolve();
+  }
+}
+
+class MemoryUserTotpRepo implements UserTotpRepo {
+  private rows = new Map<number, UserTotp>();
+
+  get(userId: number): Promise<UserTotp | null> {
+    const row = this.rows.get(userId);
+    return Promise.resolve(row ? { ...row } : null);
+  }
+
+  save(totp: UserTotp): Promise<void> {
+    this.rows.set(totp.userId, { ...totp });
+    return Promise.resolve();
+  }
+
+  delete(userId: number): Promise<void> {
+    this.rows.delete(userId);
+    return Promise.resolve();
+  }
+
+  deleteAll(): Promise<void> {
+    this.rows.clear();
+    return Promise.resolve();
+  }
+}
+
+class MemoryUserRecoveryCodesRepo implements UserRecoveryCodesRepo {
+  private rows: UserRecoveryCode[] = [];
+  private nextId = 1;
+
+  listByUserId(userId: number): Promise<UserRecoveryCode[]> {
+    return Promise.resolve(this.rows.filter(row => row.userId === userId).map(row => ({ ...row })));
+  }
+
+  replaceForUser(userId: number, codeHashes: readonly string[], createdAt: string): Promise<void> {
+    this.rows = this.rows.filter(row => row.userId !== userId);
+    for (const codeHash of codeHashes) {
+      this.rows.push({ id: this.nextId++, userId, codeHash, usedAt: null, createdAt });
+    }
+    return Promise.resolve();
+  }
+
+  markUsed(id: number, usedAt: string): Promise<boolean> {
+    const row = this.rows.find(item => item.id === id && item.usedAt === null);
+    if (!row) return Promise.resolve(false);
+    row.usedAt = usedAt;
+    return Promise.resolve(true);
+  }
+
+  deleteByUserId(userId: number): Promise<void> {
+    this.rows = this.rows.filter(row => row.userId !== userId);
+    return Promise.resolve();
+  }
+
+  deleteAll(): Promise<void> {
+    this.rows = [];
+    return Promise.resolve();
+  }
+}
+
+class MemoryUserPasskeysRepo implements UserPasskeysRepo {
+  private rows: UserPasskey[] = [];
+  private nextId = 1;
+
+  listByUserId(userId: number): Promise<UserPasskey[]> {
+    return Promise.resolve(this.rows.filter(row => row.userId === userId && row.deletedAt === null).map(row => ({ ...row })));
+  }
+
+  findById(id: number): Promise<UserPasskey | null> {
+    const row = this.rows.find(item => item.id === id && item.deletedAt === null);
+    return Promise.resolve(row ? { ...row } : null);
+  }
+
+  findByCredentialId(credentialId: string): Promise<UserPasskey | null> {
+    const row = this.rows.find(item => item.credentialId === credentialId && item.deletedAt === null);
+    return Promise.resolve(row ? { ...row } : null);
+  }
+
+  create(input: UserPasskeyInput): Promise<UserPasskey> {
+    if (this.rows.some(row => row.credentialId === input.credentialId)) {
+      return Promise.reject(new Error('UNIQUE constraint failed: user_passkeys.credential_id'));
+    }
+    const row: UserPasskey = { ...input, id: this.nextId++, lastUsedAt: null, deletedAt: null };
+    this.rows.push(row);
+    return Promise.resolve({ ...row });
+  }
+
+  updateCounter(id: number, counter: number, lastUsedAt: string): Promise<void> {
+    const row = this.rows.find(item => item.id === id && item.deletedAt === null);
+    if (row) {
+      row.counter = counter;
+      row.lastUsedAt = lastUsedAt;
+    }
+    return Promise.resolve();
+  }
+
+  deleteById(userId: number, id: number): Promise<boolean> {
+    const row = this.rows.find(item => item.id === id && item.userId === userId && item.deletedAt === null);
+    if (!row) return Promise.resolve(false);
+    row.deletedAt = new Date().toISOString();
+    return Promise.resolve(true);
+  }
+
+  deleteByUserId(userId: number): Promise<void> {
+    const now = new Date().toISOString();
+    for (const row of this.rows) {
+      if (row.userId === userId && row.deletedAt === null) row.deletedAt = now;
+    }
+    return Promise.resolve();
+  }
+
+  listAll(): Promise<UserPasskey[]> {
+    return Promise.resolve(this.rows.map(row => ({ ...row })));
+  }
+
+  deleteAll(): Promise<void> {
+    this.rows = [];
+    return Promise.resolve();
+  }
+}
+
+class MemoryAuthChallengesRepo implements AuthChallengesRepo {
+  private rows = new Map<string, AuthChallenge>();
+
+  create(challenge: AuthChallenge): Promise<void> {
+    this.rows.set(challenge.challengeKey, { ...challenge });
+    return Promise.resolve();
+  }
+
+  get(challengeKey: string, kind: string, now: string): Promise<AuthChallenge | null> {
+    const row = this.rows.get(challengeKey);
+    if (!row || row.kind !== kind || row.expiresAt <= now) return Promise.resolve(null);
+    return Promise.resolve({ ...row });
+  }
+
+  delete(challengeKey: string): Promise<void> {
+    this.rows.delete(challengeKey);
+    return Promise.resolve();
+  }
+
+  consume(challengeKey: string, kind: string, now: string): Promise<AuthChallenge | null> {
+    const row = this.rows.get(challengeKey);
+    if (!row || row.kind !== kind || row.expiresAt <= now) return Promise.resolve(null);
+    this.rows.delete(challengeKey);
+    return Promise.resolve({ ...row });
+  }
+
+  deleteExpired(now: string): Promise<void> {
+    for (const [key, row] of this.rows) {
+      if (row.expiresAt <= now) this.rows.delete(key);
+    }
+    return Promise.resolve();
+  }
+
+  deleteAll(): Promise<void> {
+    this.rows.clear();
     return Promise.resolve();
   }
 }
@@ -2595,6 +2762,10 @@ export class InMemoryRepo implements Repo {
   sessions: SessionsRepo;
   oauthIdentities: OAuthIdentitiesRepo;
   oauthStates: OAuthStatesRepo;
+  userTotp: UserTotpRepo;
+  userRecoveryCodes: UserRecoveryCodesRepo;
+  userPasskeys: UserPasskeysRepo;
+  authChallenges: AuthChallengesRepo;
   usage: UsageRepo;
   webSearchUsage: WebSearchUsageRepo;
   performance: PerformanceRepo;
@@ -2631,6 +2802,10 @@ export class InMemoryRepo implements Repo {
     this.sessions = new MemorySessionsRepo();
     this.oauthIdentities = new MemoryOAuthIdentitiesRepo();
     this.oauthStates = new MemoryOAuthStatesRepo();
+    this.userTotp = new MemoryUserTotpRepo();
+    this.userRecoveryCodes = new MemoryUserRecoveryCodesRepo();
+    this.userPasskeys = new MemoryUserPasskeysRepo();
+    this.authChallenges = new MemoryAuthChallengesRepo();
     this.expirationSweeps = new MemoryExpirationSweepsRepo();
     this.scheduledMaintenance = new MemoryScheduledMaintenanceRepo();
     const backoffRows = new MemoryProxyBackoffRows();

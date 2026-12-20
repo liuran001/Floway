@@ -7,7 +7,19 @@ import { createAccessRecord, deleteAccessRecord, getPermissionsData, listAccessR
 import { fullUpstreamActionError } from './access-control/upstream-edit.ts';
 import { AGENT_SETUP_ROUTE_PATH, agentSetupControlRoutes } from './agent-setup.ts';
 import { createKey, deleteKey, listKeys, rotateKey, updateKey } from './api-keys/routes.ts';
-import { authLogin, authLogout, authMe } from './auth/routes.ts';
+import { authLogin, authLoginTwoFactor, authLogout, authMe } from './auth/routes.ts';
+import {
+  deleteOwnPasskey,
+  getOwnSecurity,
+  listOwnPasskeys,
+  passkeyLoginOptions,
+  passkeyLoginVerify,
+  passkeyRegisterOptions,
+  passkeyRegisterVerify,
+  totpDisable,
+  totpEnable,
+  totpSetup,
+} from './auth/security.ts';
 import { getClientSettings, putGlobalClientSettings, putOwnClientSettings } from './client-settings/routes.ts';
 import { createDataTransferRoutes } from './data-transfer/routes.ts';
 import { dumpRoutes } from './dump.ts';
@@ -18,7 +30,7 @@ import { listOAuthProviders, oauthCallback, oauthCallbackQuerySchema, startOAuth
 import { performanceOverview } from './performance/routes.ts';
 import { createPluginRoutes, createPluginSdkRoutes, PLUGINS_API_BASE_PATH } from './plugins/routes.ts';
 import { createProxy, deleteProxy, listAllBackoffs, listProxies, listProxyBackoffs, listProxyOptions, resetProxyBackoffs, testProxy, updateProxy } from './proxies/routes.ts';
-import { accessRecordBody, upstreamMetricsQuery, upstreamOptionsQuery, authLoginBody, changeOwnPasswordBody, clientSettingsOverridesBody, updateOwnPreferencesBody, createAliasBody, createGroupBody, createKeyBody, createProxyBody, createUserBody, exportQuery, importBody, modelsQuery, performanceQuery, proxyOptionsQuery, resetBackoffBody, reorderAccessRecordsBody, reorderUpstreamsBody, resolveAccessBody, rotateKeyBody, siteSettingsBody, testProxyBody, tokenUsageOverviewQuery, tokenUsageQuery, updateAliasBody, updateGroupBody, updateKeyBody, updateProxyBody, updateUpstreamBody, updateUserBody, webSearchConfigSchema, webSearchUsageQuery } from './schemas.ts';
+import { accessRecordBody, upstreamMetricsQuery, upstreamOptionsQuery, authLoginBody, authLoginTwoFactorBody, passkeyAuthOptionsBody, passkeyAuthVerifyBody, passkeyRegisterVerifyBody, totpDisableBody, totpEnableBody, changeOwnPasswordBody, clientSettingsOverridesBody, updateOwnPreferencesBody, createAliasBody, createGroupBody, createKeyBody, createProxyBody, createUserBody, exportQuery, importBody, modelsQuery, performanceQuery, proxyOptionsQuery, resetBackoffBody, reorderAccessRecordsBody, reorderUpstreamsBody, resolveAccessBody, rotateKeyBody, siteSettingsBody, testProxyBody, tokenUsageOverviewQuery, tokenUsageQuery, updateAliasBody, updateGroupBody, updateKeyBody, updateProxyBody, updateUpstreamBody, updateUserBody, webSearchConfigSchema, webSearchUsageQuery } from './schemas.ts';
 import { getWebSearchConfigRoute, putWebSearchConfigRoute, testWebSearchConfigRoute } from './search-config/routes.ts';
 import { webSearchUsage } from './search-usage/routes.ts';
 import { saveUpstream } from './shared/save-upstreams.ts';
@@ -227,6 +239,9 @@ export const createControlPlaneRoutes = <const Registrations extends readonly An
     .get('/api/health', c => c.json({ status: 'ok', service: 'floway' }))
     .get('/favicon.ico', () => new Response(null, { status: 204 }))
     .post('/auth/login', zValidator('json', authLoginBody), authLogin)
+    .post('/auth/login/2fa', zValidator('json', authLoginTwoFactorBody), authLoginTwoFactor)
+    .post('/auth/passkey/options', zValidator('json', passkeyAuthOptionsBody), passkeyLoginOptions)
+    .post('/auth/passkey/verify', zValidator('json', passkeyAuthVerifyBody), passkeyLoginVerify)
     // Public read: the sign-in page renders the site name before authentication.
     .get('/api/site-settings', getSiteSettings)
     // Public OAuth login: provider list, authorization redirect, and the
@@ -283,6 +298,14 @@ export const createControlPlaneRoutes = <const Registrations extends readonly An
     // pairs with a logged-in dashboard session); admins reset other users'
     // passwords through PATCH /api/users/:id below, which is admin-gated.
     .patch('/api/users/me/password', zValidator('json', changeOwnPasswordBody), changeOwnPassword)
+    .get('/api/users/me/security', getOwnSecurity)
+    .post('/api/users/me/totp/setup', totpSetup)
+    .post('/api/users/me/totp/enable', zValidator('json', totpEnableBody), totpEnable)
+    .post('/api/users/me/totp/disable', zValidator('json', totpDisableBody), totpDisable)
+    .get('/api/users/me/passkeys', listOwnPasskeys)
+    .post('/api/users/me/passkeys/register/options', passkeyRegisterOptions)
+    .post('/api/users/me/passkeys/register/verify', zValidator('json', passkeyRegisterVerifyBody), passkeyRegisterVerify)
+    .delete('/api/users/me/passkeys/:id', deleteOwnPasskey)
     .patch('/api/users/me/preferences', zValidator('json', updateOwnPreferencesBody), updateOwnPreferences)
     .put('/api/users/me/client-settings', zValidator('json', clientSettingsOverridesBody), putOwnClientSettings)
     .get('/api/permissions', getPermissionsData)

@@ -36,7 +36,7 @@ export default function OAuthCallback() {
         return;
       }
       useAuthStore.getState().primeFromLogin(result.data);
-      void navigate('/dashboard/playground', { replace: true });
+      void navigate(result.data.user.passwordChangeRequired ? '/change-password' : '/dashboard/playground', { replace: true });
     })();
   }, [code, navigate, provider, state, syncError]);
 

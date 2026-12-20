@@ -92,6 +92,98 @@ export interface User {
   isAdmin: boolean;
   createdAt: string;
   deletedAt: string | null;
+  // Legacy new-api password hashes and admin-forced resets require the user
+  // to choose a new Floway password before using the dashboard.
+  passwordChangeRequired?: boolean;
+}
+
+export interface UserTotp {
+  userId: number;
+  secret: string;
+  confirmedAt: string | null;
+  lastUsedStep: number;
+  createdAt: string;
+}
+
+export interface UserRecoveryCode {
+  id: number;
+  userId: number;
+  codeHash: string;
+  usedAt: string | null;
+  createdAt: string;
+}
+
+export interface UserPasskey {
+  id: number;
+  userId: number;
+  credentialId: string;
+  publicKey: string;
+  counter: number;
+  transports: string | null;
+  aaguid: string | null;
+  name: string;
+  rpId: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  deletedAt: string | null;
+}
+
+export interface UserPasskeyInput {
+  userId: number;
+  credentialId: string;
+  publicKey: string;
+  counter: number;
+  transports: string | null;
+  aaguid: string | null;
+  name: string;
+  rpId: string;
+  createdAt: string;
+}
+
+export interface AuthChallenge {
+  challengeKey: string;
+  kind: string;
+  userId: number | null;
+  payload: string;
+  expiresAt: string;
+  createdAt: string;
+  attempts: number;
+}
+
+export interface UserTotpRepo {
+  get(userId: number): Promise<UserTotp | null>;
+  save(totp: UserTotp): Promise<void>;
+  delete(userId: number): Promise<void>;
+  deleteAll(): Promise<void>;
+}
+
+export interface UserRecoveryCodesRepo {
+  listByUserId(userId: number): Promise<UserRecoveryCode[]>;
+  replaceForUser(userId: number, codeHashes: readonly string[], createdAt: string): Promise<void>;
+  markUsed(id: number, usedAt: string): Promise<boolean>;
+  deleteByUserId(userId: number): Promise<void>;
+  deleteAll(): Promise<void>;
+}
+
+export interface UserPasskeysRepo {
+  listByUserId(userId: number): Promise<UserPasskey[]>;
+  findById(id: number): Promise<UserPasskey | null>;
+  findByCredentialId(credentialId: string): Promise<UserPasskey | null>;
+  create(input: UserPasskeyInput): Promise<UserPasskey>;
+  updateCounter(id: number, counter: number, lastUsedAt: string): Promise<void>;
+  deleteById(userId: number, id: number): Promise<boolean>;
+  deleteByUserId(userId: number): Promise<void>;
+  listAll(): Promise<UserPasskey[]>;
+  deleteAll(): Promise<void>;
+}
+
+export interface AuthChallengesRepo {
+  create(challenge: AuthChallenge): Promise<void>;
+  get(challengeKey: string, kind: string, now: string): Promise<AuthChallenge | null>;
+  consume(challengeKey: string, kind: string, now: string): Promise<AuthChallenge | null>;
+  delete(challengeKey: string): Promise<void>;
+  deleteExpired(now: string): Promise<void>;
+  deleteAll(): Promise<void>;
 }
 
 export interface Group {
@@ -764,6 +856,10 @@ export interface Repo {
   sessions: SessionsRepo;
   oauthIdentities: OAuthIdentitiesRepo;
   oauthStates: OAuthStatesRepo;
+  userTotp: UserTotpRepo;
+  userRecoveryCodes: UserRecoveryCodesRepo;
+  userPasskeys: UserPasskeysRepo;
+  authChallenges: AuthChallengesRepo;
   usage: UsageRepo;
   webSearchUsage: WebSearchUsageRepo;
   performance: PerformanceRepo;

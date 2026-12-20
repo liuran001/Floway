@@ -33,6 +33,7 @@
     "@floway-dev/upstream-azure-control-plane": "workspace:*",
     "@floway-dev/upstream-chatgpt-control-plane": "workspace:*",
     "@floway-dev/upstream-claude-code-control-plane": "workspace:*",
+    "@floway-dev/upstream-cloudflare-control-plane": "workspace:*",
     "@floway-dev/upstream-control-plane": "workspace:*",
     "@floway-dev/upstream-copilot-control-plane": "workspace:*",
     "@floway-dev/upstream-custom-control-plane": "workspace:*",

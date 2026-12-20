@@ -63,17 +63,6 @@ const zhHansCN = {
         back: '返回登录',
         passkey: '使用通行密钥登录',
       },
-      changePassword: {
-        title: '修改密码',
-        description: '此账户从旧网关迁移而来。请设置新密码后继续使用。',
-        currentPassword: '当前密码',
-        newPassword: '新密码',
-        confirmPassword: '确认密码',
-        submit: '修改密码并继续',
-        required: '请填写所有密码字段。',
-        mismatch: '两次输入的密码不一致。',
-        sameAsCurrent: '新密码不能与当前密码相同。',
-      },
       oauth: {
         divider: '或使用以下方式继续',
         continueWith: '使用 {{provider}} 继续',

@@ -20,7 +20,6 @@ export {
   effectiveUpstreamIdsFromContext,
   resolveAuthenticatedAdminKey,
   resolveAuthenticatedApiKey,
-  sessionBypassPasswordChangeFromContext,
   sessionIdFromContext,
   userFromContext,
 } from './middleware/auth.ts';

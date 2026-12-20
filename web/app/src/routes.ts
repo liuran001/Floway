@@ -22,7 +22,6 @@ const developmentRoutes =
 
 export default [
   index('routes/home.tsx'),
-  route('change-password', 'routes/change-password.tsx'),
   route('login', 'routes/legacy-redirects.tsx', { id: 'routes/legacy-redirects-login' }),
   route('oauth/:provider', 'routes/oauth-callback.tsx'),
   route('dashboard', 'routes/dashboard.tsx', [

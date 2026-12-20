@@ -298,11 +298,9 @@ describe('LinuxDO OAuth login', () => {
 });
 
 describe('OAuth security and group assignment', () => {
-  test('requires TOTP 2FA when a linked OAuth user has confirmed 2FA and bypasses legacy password gate after 2FA', async () => {
+  test('requires TOTP 2FA when a linked OAuth user has confirmed 2FA and grants full session after 2FA', async () => {
     const { repo } = await setupAppTest();
     configureEnv();
-    const existingUser = (await repo.users.getById(2))!;
-    await repo.users.save({ ...existingUser, passwordChangeRequired: true });
     await repo.oauthIdentities.link({
       userId: 2,
       provider: 'github',
@@ -336,14 +334,11 @@ describe('OAuth security and group assignment', () => {
       body: JSON.stringify({ challengeToken: challengeBody.challengeToken, code }),
     });
     assertEquals(twoFaRes.status, 200);
-    const sessionBody = await twoFaRes.json() as { token: string; user: { id: number; passwordChangeRequired?: boolean } };
+    const sessionBody = await twoFaRes.json() as { token: string; user: { id: number } };
     assertEquals(sessionBody.user.id, 2);
-    assertEquals(sessionBody.user.passwordChangeRequired, undefined);
 
-    // OAuth session is not trapped behind /change-password, while the user's DB flag stays intact.
     const keysRes = await requestApp('/api/keys', { headers: { 'x-floway-session': sessionBody.token } });
     assertEquals(keysRes.status, 200);
-    assertEquals((await repo.users.getById(2))?.passwordChangeRequired, true);
   });
 
   test('assigns new OAuth users to OAUTH_DEFAULT_GROUP and respects OAUTH_ALLOW_SIGNUP=false', async () => {

@@ -109,7 +109,6 @@ export const updateUserBody = z.object({
   password: passwordSchema.exactOptional(),
   isAdmin: z.boolean().exactOptional(),
   groupIds: z.array(z.number().int().positive()).exactOptional(),
-  passwordChangeRequired: z.boolean().exactOptional(),
 });
 
 const groupMemberIdsSchema = z.array(z.number().int().positive())

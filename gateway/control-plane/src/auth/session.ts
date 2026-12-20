@@ -22,26 +22,21 @@ export const sessionCapabilities = async (user: User): Promise<SessionCapabiliti
   };
 };
 
-export const issueSessionResponse = async (
-  user: User,
-  options?: { readonly bypassPasswordChange?: boolean },
-) => {
+export const issueSessionResponse = async (user: User) => {
   const repo = getRepo();
-  const bypassPasswordChange = options?.bypassPasswordChange === true;
   const [session, capabilities, preferences] = await Promise.all([
-    repo.sessions.create(user.id, { bypassPasswordChange }),
+    repo.sessions.create(user.id),
     sessionCapabilities(user),
     repo.userPreferences.get(user.id),
   ]);
   return {
     token: session.id,
-    user: userToSessionWire(user, capabilities, preferences, { bypassPasswordChange }),
+    user: userToSessionWire(user, capabilities, preferences),
   };
 };
 
 export const createTwoFactorChallenge = async (
   user: User,
-  options?: { readonly bypassPasswordChange?: boolean },
 ): Promise<{ readonly requiresTwoFactor: true; readonly challengeToken: string }> => {
   const repo = getRepo();
   const now = new Date();
@@ -51,10 +46,7 @@ export const createTwoFactorChallenge = async (
     challengeKey: challengeToken,
     kind: 'login-2fa',
     userId: user.id,
-    payload: JSON.stringify({
-      userId: user.id,
-      bypassPasswordChange: options?.bypassPasswordChange === true,
-    }),
+    payload: JSON.stringify({ userId: user.id }),
     expiresAt: new Date(now.getTime() + TWO_FACTOR_CHALLENGE_TTL_MS).toISOString(),
     createdAt: now.toISOString(),
     attempts: 0,
@@ -66,15 +58,13 @@ export const completeLoginResponse = async (
   user: User,
   options?: {
     readonly skipTwoFactor?: boolean;
-    readonly bypassPasswordChange?: boolean;
   },
 ) => {
-  const bypassPasswordChange = options?.bypassPasswordChange === true;
   if (options?.skipTwoFactor !== true) {
     const totp = await getRepo().userTotp.get(user.id);
     if (totp?.confirmedAt) {
-      return await createTwoFactorChallenge(user, { bypassPasswordChange });
+      return await createTwoFactorChallenge(user);
     }
   }
-  return await issueSessionResponse(user, { bypassPasswordChange });
+  return await issueSessionResponse(user);
 };

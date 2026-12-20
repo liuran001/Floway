@@ -73,10 +73,6 @@ export async function clientLoader() {
   const pluginsPromise = ensureWebPluginsSynced();
   const user = await useAuthStore.getState().refresh();
   if (user) {
-    if (user.passwordChangeRequired) {
-      pluginsPromise.catch(() => {});
-      throw redirect('/change-password');
-    }
     await pluginsPromise;
     return null;
   }

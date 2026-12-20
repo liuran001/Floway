@@ -47,16 +47,18 @@ describe('password hashing and legacy verification', () => {
   });
 });
 
-describe('legacy password rotation and ADMIN_KEY isolation', () => {
-  test('legacy bcrypt login upgrades hash, enforces password change, rejects same password, and unlocks after rotation', async () => {
+describe('legacy password coexistence, upgrade on password change, and ADMIN_KEY isolation', () => {
+  test('legacy bcrypt user logs in directly without forced password change and switches to PBKDF2 on password change', async () => {
     const { repo } = await setupAppTest();
+    const initialBcrypt = hashBcryptSync('OldPass123!', 4);
     await repo.users.save({
       id: 2,
       username: 'migrated',
-      passwordHash: hashBcryptSync('OldPass123!', 4),
+      passwordHash: initialBcrypt,
       isAdmin: false,
       createdAt: '2026-01-01T00:00:00.000Z',
       deletedAt: null,
+      // Even a stale DB flag never traps the user behind a forced password change.
       passwordChangeRequired: true,
     });
 
@@ -67,23 +69,28 @@ describe('legacy password rotation and ADMIN_KEY isolation', () => {
     });
     assertEquals(loginRes.status, 200);
     const loginBody = await loginRes.json() as { token: string; user: { passwordChangeRequired?: boolean } };
-    assertEquals(loginBody.user.passwordChangeRequired, true);
+    assertEquals(loginBody.user.passwordChangeRequired, undefined);
 
+    // Legacy hash coexists untouched on normal sign-in.
     const storedAfterLogin = (await repo.users.getById(2))!;
-    expect(storedAfterLogin.passwordHash?.startsWith(`${PASSWORD_HASH_SCHEME}$`)).toBe(true);
-    assertEquals(storedAfterLogin.passwordChangeRequired, true);
+    assertEquals(storedAfterLogin.passwordHash, initialBcrypt);
 
-    // Blocked on ordinary control-plane endpoints until password is changed.
-    const blockedRes = await requestApp('/api/keys', { headers: { 'x-floway-session': loginBody.token } });
-    assertEquals(blockedRes.status, 403);
-    assertEquals((await blockedRes.json() as { code: string }).code, 'password_change_required');
+    // Ordinary control-plane endpoints work immediately without forcing password change.
+    const keysRes = await requestApp('/api/keys', { headers: { 'x-floway-session': loginBody.token } });
+    assertEquals(keysRes.status, 200);
 
-    // /auth/me remains accessible so the UI knows to redirect to /change-password.
     const meRes = await requestApp('/auth/me', { headers: { 'x-floway-session': loginBody.token } });
     assertEquals(meRes.status, 200);
-    assertEquals((await meRes.json() as { user: { passwordChangeRequired?: boolean } }).user.passwordChangeRequired, true);
+    assertEquals((await meRes.json() as { user: { passwordChangeRequired?: boolean } }).user.passwordChangeRequired, undefined);
 
-    // Rejects setting the new password identical to the current password.
+    // Rejects wrong current password and setting the same password.
+    const wrongRes = await requestApp('/api/users/me/password', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', 'x-floway-session': loginBody.token },
+      body: JSON.stringify({ currentPassword: 'WrongPassword!', newPassword: 'NewStrongPass456!' }),
+    });
+    assertEquals(wrongRes.status, 400);
+
     const sameRes = await requestApp('/api/users/me/password', {
       method: 'PATCH',
       headers: { 'content-type': 'application/json', 'x-floway-session': loginBody.token },
@@ -91,7 +98,7 @@ describe('legacy password rotation and ADMIN_KEY isolation', () => {
     });
     assertEquals(sameRes.status, 400);
 
-    // Changing to a distinct password clears the flag and unlocks the session.
+    // Changing to a distinct password migrates storage from legacy bcrypt to Floway PBKDF2.
     const changeRes = await requestApp('/api/users/me/password', {
       method: 'PATCH',
       headers: { 'content-type': 'application/json', 'x-floway-session': loginBody.token },
@@ -99,18 +106,79 @@ describe('legacy password rotation and ADMIN_KEY isolation', () => {
     });
     assertEquals(changeRes.status, 200);
 
-    const unlockedRes = await requestApp('/api/keys', { headers: { 'x-floway-session': loginBody.token } });
-    assertEquals(unlockedRes.status, 200);
-    assertEquals((await repo.users.getById(2))?.passwordChangeRequired, false);
+    const storedAfterChange = (await repo.users.getById(2))!;
+    expect(storedAfterChange.passwordHash?.startsWith(`${PASSWORD_HASH_SCHEME}$`)).toBe(true);
+    assertEquals(isLegacyPasswordHash(storedAfterChange.passwordHash!), false);
+    assertEquals(storedAfterChange.passwordChangeRequired, false);
+
+    // Old password no longer works; new PBKDF2 password logs in cleanly.
+    const oldLoginRes = await requestApp('/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'migrated', password: 'OldPass123!' }),
+    });
+    assertEquals(oldLoginRes.status, 401);
+
+    const newLoginRes = await requestApp('/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'migrated', password: 'NewStrongPass456!' }),
+    });
+    assertEquals(newLoginRes.status, 200);
   });
 
-  test('ADMIN_KEY login bypasses passwordChangeRequired and 2FA without clearing the user DB flag', async () => {
+  test('legacy argon2id user logs in directly and upgrades to PBKDF2 when changing password', async () => {
+    const { repo } = await setupAppTest();
+    const initialArgon = encodeArgon2idPhc('ArgonOld!9');
+    await repo.users.save({
+      id: 2,
+      username: 'argonuser',
+      passwordHash: initialArgon,
+      isAdmin: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      deletedAt: null,
+    });
+
+    const loginRes = await requestApp('/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'argonuser', password: 'ArgonOld!9' }),
+    });
+    assertEquals(loginRes.status, 200);
+    const { token } = await loginRes.json() as { token: string };
+    assertEquals((await repo.users.getById(2))?.passwordHash, initialArgon);
+
+    const changeRes = await requestApp('/api/users/me/password', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', 'x-floway-session': token },
+      body: JSON.stringify({ currentPassword: 'ArgonOld!9', newPassword: 'ArgonNew!10' }),
+    });
+    assertEquals(changeRes.status, 200);
+    const upgraded = (await repo.users.getById(2))!;
+    expect(upgraded.passwordHash?.startsWith(`${PASSWORD_HASH_SCHEME}$`)).toBe(true);
+    assertEquals(await verifyPassword('ArgonNew!10', upgraded.passwordHash!), true);
+  });
+
+  test('new users created via POST /api/users use Floway PBKDF2 storage format', async () => {
+    const { adminKey, repo } = await setupAppTest();
+    const createRes = await requestApp('/api/users', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-floway-admin-key': adminKey },
+      body: JSON.stringify({ username: 'brandnew', password: 'FreshUser!1' }),
+    });
+    assertEquals(createRes.status, 201);
+    const created = await repo.users.findByUsername('brandnew');
+    expect(created?.passwordHash?.startsWith(`${PASSWORD_HASH_SCHEME}$`)).toBe(true);
+    assertEquals(isLegacyPasswordHash(created!.passwordHash!), false);
+  });
+
+  test('ADMIN_KEY login bypasses 2FA and works with legacy admin hash', async () => {
     const { adminKey, repo } = await setupAppTest();
     const admin = (await repo.users.getById(1))!;
+    const legacyAdminHash = hashBcryptSync('AdminLegacy!1', 4);
     await repo.users.save({
       ...admin,
-      passwordHash: hashBcryptSync('AdminLegacy!1', 4),
-      passwordChangeRequired: true,
+      passwordHash: legacyAdminHash,
     });
     await repo.userTotp.save({
       userId: 1,
@@ -126,16 +194,12 @@ describe('legacy password rotation and ADMIN_KEY isolation', () => {
       body: JSON.stringify({ username: '', password: adminKey }),
     });
     assertEquals(loginRes.status, 200);
-    const body = await loginRes.json() as { token: string; user: { id: number; passwordChangeRequired?: boolean } };
+    const body = await loginRes.json() as { token: string; user: { id: number } };
     assertEquals(body.user.id, 1);
-    assertEquals(body.user.passwordChangeRequired, undefined);
 
-    // ADMIN_KEY session can use dashboard endpoints normally.
     const usersRes = await requestApp('/api/users', { headers: { 'x-floway-session': body.token } });
     assertEquals(usersRes.status, 200);
-
-    // DB flag on user 1 was NOT mutated.
-    assertEquals((await repo.users.getById(1))?.passwordChangeRequired, true);
+    assertEquals((await repo.users.getById(1))?.passwordHash, legacyAdminHash);
   });
 });
 
@@ -284,7 +348,7 @@ describe('TOTP 2FA, retries, recovery codes, and passkeys', () => {
     assertEquals(body.options.allowCredentials?.map(c => c.id), ['cred-id-1']);
   });
 
-  test('passkey verify enforces TOTP step-up when UV is false and bypasses passwordChangeRequired when UV is true', async () => {
+  test('passkey verify enforces TOTP step-up when UV is false and issues session directly when UV is true', async () => {
     const { repo } = await setupAppTest();
     const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
     const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
@@ -315,7 +379,6 @@ describe('TOTP 2FA, retries, recovery codes, and passkeys', () => {
     };
 
     const user = (await repo.users.getById(2))!;
-    await repo.users.save({ ...user, passwordChangeRequired: true });
     const totpSecret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
     await repo.userTotp.save({
       userId: 2,
@@ -386,7 +449,7 @@ describe('TOTP 2FA, retries, recovery codes, and passkeys', () => {
     assertEquals(body1.requiresTwoFactor, true);
     expect(body1.challengeToken).toMatch(/^[0-9a-f]{64}$/);
 
-    // 2. UP+UV (flags=0x05, UV=true) issues a session directly and bypasses legacy passwordChangeRequired.
+    // 2. UP+UV (flags=0x05, UV=true) issues a session directly.
     const opt2 = await (await requestApp('/auth/passkey/options', {
       method: 'POST',
       headers,
@@ -398,11 +461,9 @@ describe('TOTP 2FA, retries, recovery codes, and passkeys', () => {
       body: JSON.stringify({ challengeKey: opt2.challengeKey, response: await signAssertion(opt2.options.challenge, 0x05, 2) }),
     });
     assertEquals(verify2.status, 200);
-    const body2 = await verify2.json() as { token: string; user: { id: number; passwordChangeRequired?: boolean } };
+    const body2 = await verify2.json() as { token: string; user: { id: number } };
     assertEquals(body2.user.id, 2);
-    assertEquals(body2.user.passwordChangeRequired, undefined);
     const keysRes = await requestApp('/api/keys', { headers: { 'x-floway-session': body2.token } });
     assertEquals(keysRes.status, 200);
-    assertEquals((await repo.users.getById(2))?.passwordChangeRequired, true);
   });
 });

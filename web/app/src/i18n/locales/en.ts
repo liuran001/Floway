@@ -64,17 +64,6 @@ const en = {
         back: 'Back to sign in',
         passkey: 'Sign in with a passkey',
       },
-      changePassword: {
-        title: 'Change your password',
-        description: 'Your account was migrated from the legacy gateway. Set a new password to continue.',
-        currentPassword: 'Current password',
-        newPassword: 'New password',
-        confirmPassword: 'Confirm password',
-        submit: 'Change password and continue',
-        required: 'Fill in all password fields.',
-        mismatch: 'Passwords do not match.',
-        sameAsCurrent: 'New password must be different from your current password.',
-      },
       oauth: {
         divider: 'or continue with',
         continueWith: 'Continue with {{provider}}',

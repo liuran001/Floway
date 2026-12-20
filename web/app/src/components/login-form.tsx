@@ -140,7 +140,7 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
         return;
       }
       useAuthStore.getState().primeFromLogin(verifyResult.data);
-      window.location.assign(verifyResult.data.user.passwordChangeRequired ? '/change-password' : '/dashboard/playground');
+      window.location.assign('/dashboard/playground');
     } catch (error) {
       setServerError(error instanceof Error ? error.message : 'auth.login.genericError');
     }

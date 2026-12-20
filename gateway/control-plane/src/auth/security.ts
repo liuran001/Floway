@@ -355,7 +355,6 @@ export const passkeyLoginVerify = async (c: CtxWithJson<typeof passkeyAuthVerify
     // enabled, step up to TOTP before issuing the session.
     return c.json(await completeLoginResponse(user, {
       skipTwoFactor: verification.authenticationInfo.userVerified,
-      bypassPasswordChange: true,
     }));
   } catch (error) {
     await repo.authChallenges.delete(body.challengeKey);

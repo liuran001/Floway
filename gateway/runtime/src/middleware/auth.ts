@@ -18,7 +18,6 @@ export interface AuthVars {
   apiKey: ApiKey | undefined;
   user: User | undefined;
   sessionId: string | undefined;
-  sessionBypassPasswordChange: boolean | undefined;
   authMethod: AuthMethod | undefined;
   clientSettings: ResolvedClientSettings | undefined;
 }
@@ -140,23 +139,6 @@ export const authenticateDataPlaneRequest = async (c: AuthedContext): Promise<Au
   return await authenticateApiKey(c, 'Missing API key.');
 };
 
-const PASSWORD_CHANGE_ALLOWED_PATHS: Record<string, true> = {
-  '/auth/me': true,
-  '/auth/logout': true,
-  '/api/users/me/password': true,
-};
-
-const passwordChangeBlocked = (c: AuthedContext, user: User): Response | null => {
-  if (user.passwordChangeRequired !== true) return null;
-  // The forced password-change gate applies only to password-authenticated
-  // dashboard sessions. Strong non-password sessions (ADMIN_KEY, OAuth,
-  // Passkey), x-floway-admin-key, and API keys are never trapped behind it.
-  if (c.get('authMethod') !== 'session') return null;
-  if (c.get('sessionBypassPasswordChange') === true) return null;
-  if (PASSWORD_CHANGE_ALLOWED_PATHS[c.req.path]) return null;
-  return c.json({ error: 'Password change required', code: 'password_change_required' }, 403);
-};
-
 export const controlPlaneAuthMiddleware = async (c: AuthedContext, next: Next) => {
   const sessionToken = extractSessionToken(c);
   if (sessionToken) {
@@ -170,10 +152,7 @@ export const controlPlaneAuthMiddleware = async (c: AuthedContext, next: Next) =
     }
     c.set('user', user);
     c.set('sessionId', sessionToken);
-    c.set('sessionBypassPasswordChange', session.bypassPasswordChange === true);
     c.set('authMethod', 'session');
-    const blocked = passwordChangeBlocked(c, user);
-    if (blocked) return blocked;
     await next();
     return;
   }
@@ -266,9 +245,6 @@ export const userFromContext = (c: AuthedContext): User => {
 };
 
 export const sessionIdFromContext = (c: AuthedContext): string | undefined => c.get('sessionId');
-
-export const sessionBypassPasswordChangeFromContext = (c: AuthedContext): boolean =>
-  c.get('sessionBypassPasswordChange') === true;
 
 export const authMethodFromContext = (c: AuthedContext): AuthMethod => {
   const authMethod = c.get('authMethod');

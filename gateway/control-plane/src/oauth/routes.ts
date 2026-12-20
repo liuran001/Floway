@@ -171,5 +171,5 @@ export const oauthCallback = async (c: CtxWithQuery<typeof oauthCallbackQuerySch
 
   const resolved = await resolveOAuthUser(provider, profile);
   if (!resolved.ok) return c.json({ error: resolved.error }, resolved.status);
-  return c.json(await completeLoginResponse(resolved.user, { bypassPasswordChange: true }));
+  return c.json(await completeLoginResponse(resolved.user));
 };

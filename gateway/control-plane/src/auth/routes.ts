@@ -1,5 +1,5 @@
 import type { authLoginBody, authLoginTwoFactorBody } from '../schemas.ts';
-import { dummyPasswordHash, hashPassword, isLegacyPasswordHash, verifyPassword } from '../shared/passwords.ts';
+import { dummyPasswordHash, verifyPassword } from '../shared/passwords.ts';
 import { userToSessionWire } from '../users/wire.ts';
 import {
   completeLoginResponse,
@@ -13,7 +13,6 @@ import {
   apiKeyFromContext,
   authMethodFromContext,
   resolveAuthenticatedAdminKey,
-  sessionBypassPasswordChangeFromContext,
   sessionIdFromContext,
   userFromContext,
   type AuthedContext,
@@ -32,10 +31,6 @@ export const resolveLoginUser = async (c: CtxWithJson<typeof authLoginBody>): Pr
   if (username === '') {
     const admin = await resolveAuthenticatedAdminKey(c, repo, password);
     if (!admin) return null;
-    // ADMIN_KEY is an operator break-glass credential stronger than the
-    // migrated password. Bypass the password-change gate on this session
-    // without mutating users.password_change_required in the database, so a
-    // subsequent username+password sign-in still enforces rotation.
     return { user: admin, viaAdminKey: true };
   }
 
@@ -46,18 +41,9 @@ export const resolveLoginUser = async (c: CtxWithJson<typeof authLoginBody>): Pr
     await verifyPassword(password, await dummyPasswordHash());
     return null;
   }
+  // Supports Floway PBKDF2 as well as legacy new-api bcrypt and argon2id
+  // hashes directly; legacy hashes coexist until the user changes password.
   if (!(await verifyPassword(password, user.passwordHash))) return null;
-  if (isLegacyPasswordHash(user.passwordHash)) {
-    // Upgrade migrated new-api hashes on first successful sign-in while keeping
-    // the forced password-change gate so the legacy password stops working.
-    const upgraded: User = {
-      ...user,
-      passwordHash: await hashPassword(password),
-      passwordChangeRequired: true,
-    };
-    await repo.users.save(upgraded);
-    return { user: upgraded, viaAdminKey: false };
-  }
   return { user, viaAdminKey: false };
 };
 
@@ -66,17 +52,7 @@ export const authLogin = async (c: CtxWithJson<typeof authLoginBody>) => {
   if (!resolved) return c.json({ error: 'Invalid username or password' }, 401);
   return c.json(await completeLoginResponse(resolved.user, {
     skipTwoFactor: resolved.viaAdminKey,
-    bypassPasswordChange: resolved.viaAdminKey,
   }));
-};
-
-const parseTwoFactorPayload = (raw: string): { bypassPasswordChange: boolean } => {
-  try {
-    const parsed = JSON.parse(raw) as { bypassPasswordChange?: unknown };
-    return { bypassPasswordChange: parsed.bypassPasswordChange === true };
-  } catch {
-    return { bypassPasswordChange: false };
-  }
 };
 
 export const authLoginTwoFactor = async (c: CtxWithJson<typeof authLoginTwoFactorBody>) => {
@@ -126,8 +102,7 @@ export const authLoginTwoFactor = async (c: CtxWithJson<typeof authLoginTwoFacto
   }
 
   await repo.authChallenges.delete(challengeToken);
-  const { bypassPasswordChange } = parseTwoFactorPayload(challenge.payload);
-  return c.json(await issueSessionResponse(user, { bypassPasswordChange }));
+  return c.json(await issueSessionResponse(user));
 };
 
 export const authLogout = async (c: AuthedContext) => {
@@ -150,9 +125,7 @@ export const authMe = async (c: AuthedContext) => {
     getRepo().userPreferences.get(user.id),
   ]);
   return c.json({
-    user: userToSessionWire(user, capabilities, preferences, {
-      bypassPasswordChange: authMethod !== 'session' || sessionBypassPasswordChangeFromContext(c),
-    }),
+    user: userToSessionWire(user, capabilities, preferences),
     viaApiKey,
     apiKey,
   });

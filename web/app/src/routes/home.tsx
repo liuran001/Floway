@@ -36,7 +36,7 @@ export async function clientAction({
       };
     }
     useAuthStore.getState().primeFromLogin(result.data);
-    throw redirect(result.data.user.passwordChangeRequired ? '/change-password' : '/dashboard/playground');
+    throw redirect('/dashboard/playground');
   }
 
   const username = String(formData.get('username') ?? '').trim();
@@ -62,7 +62,7 @@ export async function clientAction({
   }
 
   useAuthStore.getState().primeFromLogin(result.data);
-  throw redirect(result.data.user.passwordChangeRequired ? '/change-password' : '/dashboard/playground');
+  throw redirect('/dashboard/playground');
 }
 
 export default function Home({ loaderData }: Route.ComponentProps) {

@@ -106,9 +106,7 @@ export const updateUser = async (c: CtxWithJson<typeof updateUserBody>) => {
   if (body.username !== undefined) overrides.username = body.username;
   if (body.password !== undefined) {
     overrides.passwordHash = await hashPassword(body.password);
-    overrides.passwordChangeRequired = body.passwordChangeRequired ?? false;
-  } else if (body.passwordChangeRequired !== undefined) {
-    overrides.passwordChangeRequired = body.passwordChangeRequired;
+    overrides.passwordChangeRequired = false;
   }
   if (body.isAdmin !== undefined) overrides.isAdmin = body.isAdmin;
   const next: User = { ...existing, ...overrides };

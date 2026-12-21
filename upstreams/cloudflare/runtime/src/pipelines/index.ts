@@ -1,5 +1,6 @@
 import { parseCloudflareConfigFromSnapshot, type CloudflareUpstreamConfig } from '../config.ts';
 import { findCloudflareAudioFile } from './lib/audio.ts';
+import { decodeCloudflareChatCompletionsStream, normalizeCloudflareChatMessages } from './lib/chat-completions.ts';
 import { cloudflareHeaders } from './lib/headers.ts';
 import { cloudflareResolveAudioFileStage } from './stages/resolve-audio-file.ts';
 import { cloudflareResponsesJsonToSseStage } from './stages/responses-json-to-sse.ts';
@@ -47,9 +48,20 @@ export const cloudflarePipelines = {
         url: cloudflareAiUrl(config.accountId, '/v1/chat/completions'),
         method: 'POST',
         headers: cloudflareHeaders(config, JSON_CONTENT_TYPE),
-        body: { kind: 'json', value: { ...payload, stream: true, model: model.upstreamModelId } },
+        body: {
+          kind: 'json',
+          value: {
+            ...payload,
+            messages: normalizeCloudflareChatMessages(payload.messages),
+            stream: true,
+            model: model.upstreamModelId,
+          },
+        },
       })),
-      createDecodeProtocolResponseStage('openaiChatCompletions'),
+      createDecodeProtocolResponseStage('openaiChatCompletions', {
+        name: `cloudflare:${PROTOCOL_OPS.openaiChatCompletions.slug}:decode-protocol-response`,
+        stream: decodeCloudflareChatCompletionsStream,
+      }),
       readHttpResponseStage,
       sendHttpStage,
     ],

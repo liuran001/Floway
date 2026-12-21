@@ -634,6 +634,7 @@ const requestLogSettingsSchema = z.object({
 
 const siteSettingsSchema = z.object({
   siteName: z.string().max(64).nullable().transform(value => value == null || value.trim() === '' ? null : value.trim()),
+  announcement: z.string().max(4000).nullish().transform(value => value == null || value.trim() === '' ? null : value.trim()),
   requestLogs: requestLogSettingsSchema.optional().transform(value => value ?? { ...DEFAULT_REQUEST_LOG_SETTINGS }),
 }).strict();
 

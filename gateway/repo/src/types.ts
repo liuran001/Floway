@@ -460,6 +460,7 @@ export interface SiteSettings {
   // null = this deployment has not chosen a name; the dashboard renders its
   // built-in default and keeps tracking it across releases.
   siteName: string | null;
+  announcement: string | null;
   requestLogs: RequestLogSettings;
 }
 

@@ -490,11 +490,20 @@ export const SITE_NAME_MAX_LENGTH = 64;
 
 // An absent or blank name is the operator clearing the override; the built-in
 // default lives in the dashboard, not in the database.
+const SITE_ANNOUNCEMENT_MAX_LENGTH = 4000;
+
 export const siteSettingsBody = z.object({
   site_name: z.string()
     .max(SITE_NAME_MAX_LENGTH, { error: `site_name must be at most ${SITE_NAME_MAX_LENGTH} characters` })
     .nullish()
     .transform(value => value == null || value.trim() === '' ? null : value.trim()),
+  announcement: z.string()
+    .max(SITE_ANNOUNCEMENT_MAX_LENGTH, { error: `announcement must be at most ${SITE_ANNOUNCEMENT_MAX_LENGTH} characters` })
+    .nullish()
+    .transform(value => {
+      if (value === undefined) return undefined;
+      return value === null || value.trim() === '' ? null : value.trim();
+    }),
 });
 
 export const requestLogSettingsBody = z.object({

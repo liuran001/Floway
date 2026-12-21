@@ -223,6 +223,7 @@ const runRequestLogSuite = (label: string, createRepo: () => Promise<Repo>) => {
 
     await repo.siteSettings.save({
       siteName: 'Floway Lab',
+      announcement: 'Welcome to Floway Lab',
       requestLogs: {
         enabled: false,
         retentionDays: 30,
@@ -234,6 +235,7 @@ const runRequestLogSuite = (label: string, createRepo: () => Promise<Repo>) => {
     const updated = await repo.siteSettings.get();
     assertEquals(updated, {
       siteName: 'Floway Lab',
+      announcement: 'Welcome to Floway Lab',
       requestLogs: {
         enabled: false,
         retentionDays: 30,

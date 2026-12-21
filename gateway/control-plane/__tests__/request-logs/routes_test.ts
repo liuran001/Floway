@@ -294,7 +294,7 @@ test('request log settings, export gating, and admin cleanup work end-to-end', a
 
   // Public site settings stays minimal.
   const publicSettings = await requestApp('/api/site-settings', {});
-  assertEquals(await publicSettings.json(), { site_name: null });
+  assertEquals(await publicSettings.json(), { site_name: null, announcement: null });
 
   // Request log settings are admin-only.
   assertEquals((await requestApp('/api/site-settings/request-logs', {

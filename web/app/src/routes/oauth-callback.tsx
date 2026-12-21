@@ -44,7 +44,7 @@ export default function OAuthCallback() {
         return;
       }
       useAuthStore.getState().primeFromLogin(result.data);
-      void navigate('/dashboard/playground', { replace: true });
+      void navigate('/dashboard', { replace: true });
     })();
   }, [code, navigate, provider, state, syncError]);
 
@@ -74,7 +74,7 @@ export default function OAuthCallback() {
           return;
         }
         useAuthStore.getState().primeFromLogin(result.data);
-        void navigate('/dashboard/playground', { replace: true });
+        void navigate('/dashboard', { replace: true });
       } finally {
         setVerifying(false);
       }

@@ -1807,6 +1807,7 @@ class SqlUserPreferencesRepo implements UserPreferencesRepo {
 
 interface SiteSettingsRow {
   site_name: string | null;
+  announcement: string | null;
   request_log_enabled: number;
   request_log_retention_days: number | null;
   request_log_record_ip: number;
@@ -1818,6 +1819,7 @@ const SITE_SETTINGS_CACHE_TTL_MS = 5_000;
 
 const cloneSiteSettings = (settings: SiteSettings): SiteSettings => ({
   siteName: settings.siteName,
+  announcement: settings.announcement,
   requestLogs: { ...settings.requestLogs },
 });
 
@@ -1835,6 +1837,7 @@ class SqlSiteSettingsRepo implements SiteSettingsRepo {
       .prepare(
         `SELECT
            site_name,
+           announcement,
            request_log_enabled,
            request_log_retention_days,
            request_log_record_ip,
@@ -1847,6 +1850,7 @@ class SqlSiteSettingsRepo implements SiteSettingsRepo {
     if (!row) throw new Error('site_settings singleton row missing');
     const value: SiteSettings = {
       siteName: row.site_name,
+      announcement: row.announcement ?? null,
       requestLogs: {
         enabled: row.request_log_enabled === 1,
         retentionDays: row.request_log_retention_days,
@@ -1864,6 +1868,7 @@ class SqlSiteSettingsRepo implements SiteSettingsRepo {
       .prepare(
         `UPDATE site_settings
          SET site_name = ?,
+             announcement = ?,
              request_log_enabled = ?,
              request_log_retention_days = ?,
              request_log_record_ip = ?,
@@ -1874,6 +1879,7 @@ class SqlSiteSettingsRepo implements SiteSettingsRepo {
       )
       .bind(
         settings.siteName,
+        settings.announcement,
         settings.requestLogs.enabled ? 1 : 0,
         settings.requestLogs.retentionDays,
         settings.requestLogs.recordIp ? 1 : 0,

@@ -9,7 +9,7 @@ import { withoutUiTextEditorMarkers } from '@floway-dev/web-ui-text-editor';
 const titleKeyForPathname = (pathname: string) => {
   if (pathname === '/') return 'auth.login.title';
   if (/^\/oauth\/[^/]+$/.test(pathname)) return 'auth.oauth.callbackTitle';
-  if (pathname === '/dashboard') return 'app.consoleTitle';
+  if (pathname === '/dashboard' || pathname === '/dashboard/') return 'overview.title';
   if (/^\/dashboard\/providers\/upstreams\/new\/[^/]+$/.test(pathname)) {
     return 'upstreams.editor.documentTitleNew';
   }

@@ -1413,12 +1413,14 @@ class MemoryPerformanceRepo implements PerformanceRepo {
 class MemorySiteSettingsRepo implements SiteSettingsRepo {
   private settings: SiteSettings = {
     siteName: null,
+    announcement: null,
     requestLogs: { ...DEFAULT_REQUEST_LOG_SETTINGS },
   };
 
   get(): Promise<SiteSettings> {
     return Promise.resolve({
       siteName: this.settings.siteName,
+      announcement: this.settings.announcement,
       requestLogs: { ...this.settings.requestLogs },
     });
   }
@@ -1426,6 +1428,7 @@ class MemorySiteSettingsRepo implements SiteSettingsRepo {
   save(settings: SiteSettings): Promise<void> {
     this.settings = {
       siteName: settings.siteName,
+      announcement: settings.announcement,
       requestLogs: { ...settings.requestLogs },
     };
     return Promise.resolve();

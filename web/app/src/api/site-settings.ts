@@ -4,6 +4,7 @@ import { api, callApi, type ApiResult } from './client';
 import type { RequestLogCleanupResponse } from '@floway-dev/gateway-contracts';
 
 export type SiteSettings = InferResponseType<(typeof api.api)['site-settings']['$get'], 200>;
+export type SystemStatus = InferResponseType<(typeof api.api)['system']['status']['$get'], 200>;
 
 export interface RequestLogSettingsWire {
   enabled: boolean;
@@ -16,8 +17,14 @@ export interface RequestLogSettingsWire {
 export const getSiteSettings = (): Promise<ApiResult<SiteSettings>> =>
   callApi(() => api.api['site-settings'].$get());
 
-export const putSiteSettings = (body: { site_name: string | null }): Promise<ApiResult<SiteSettings>> =>
+export const putSiteSettings = (body: {
+  site_name: string | null;
+  announcement: string | null;
+}): Promise<ApiResult<SiteSettings>> =>
   callApi(() => api.api['site-settings'].$put({ json: body }));
+
+export const getSystemStatus = (): Promise<ApiResult<SystemStatus>> =>
+  callApi(() => api.api.system.status.$get());
 
 export const getRequestLogSettings = (): Promise<ApiResult<RequestLogSettingsWire>> =>
   callApi(() => api.api['site-settings']['request-logs'].$get());

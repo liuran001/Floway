@@ -57,6 +57,7 @@ test('sweepExpiredRequestLogs keeps all rows when retentionDays is null and dele
   // Configure 7-day retention -> only the 10-day-old row is deleted.
   await repo.siteSettings.save({
     siteName: null,
+    announcement: null,
     requestLogs: { ...DEFAULT_REQUEST_LOG_SETTINGS, retentionDays: 7 },
   });
   assertEquals(await sweepExpiredRequestLogs(now), 1);

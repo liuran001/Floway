@@ -9,7 +9,7 @@ import { SCROLLPORT_FILL_CLASS } from '@floway-dev/web-ui';
 import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
 
 export async function clientLoader() {
-  if (getSessionToken()) throw redirect('/dashboard/playground');
+  if (getSessionToken()) throw redirect('/dashboard');
   const providers = await getOAuthProviders();
   return { oauthProviders: providers.error ? [] : providers.data.providers };
 }
@@ -36,7 +36,7 @@ export async function clientAction({
       };
     }
     useAuthStore.getState().primeFromLogin(result.data);
-    throw redirect('/dashboard/playground');
+    throw redirect('/dashboard');
   }
 
   const username = String(formData.get('username') ?? '').trim();
@@ -62,7 +62,7 @@ export async function clientAction({
   }
 
   useAuthStore.getState().primeFromLogin(result.data);
-  throw redirect('/dashboard/playground');
+  throw redirect('/dashboard');
 }
 
 export default function Home({ loaderData }: Route.ComponentProps) {

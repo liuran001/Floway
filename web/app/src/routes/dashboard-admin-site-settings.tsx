@@ -5,6 +5,7 @@ import {
   Delete24Regular,
   Globe24Regular,
   History24Regular,
+  Megaphone24Regular,
   TextEditStyle24Regular,
 } from '@fluentui/react-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -40,24 +41,28 @@ import {
   Input,
   OutcomeMessageBar,
   PageHeader,
+  Panel,
   SETTINGS_PAGE_CLASS,
   SETTINGS_SECTION_HEADER_CLASS,
   SectionHeader,
   SettingsCard,
   SettingsSwitch,
+  Textarea,
   useOutcomeToasts,
 } from '@floway-dev/web-ui';
-import { Button, Field } from '@floway-dev/web-winui';
+import { Button, Field, Text } from '@floway-dev/web-winui';
 
-// The gateway's siteSettingsBody and the site_settings column both enforce this
-// bound; a client that accepted more would only surface the server's rejection
+// The gateway's siteSettingsBody and the site_settings column both enforce these
+// bounds; a client that accepted more would only surface the server's rejection
 // after a round trip.
 const SITE_NAME_MAX_LENGTH = 64;
+const SITE_ANNOUNCEMENT_MAX_LENGTH = 4000;
 
 const DEFAULT_RESOLVED_CLIENT_SETTINGS = resolveClientSettings({});
 
 interface LoaderData {
   siteName: string | null;
+  announcement?: string | null;
   error: string | null;
   requestLogSettings?: RequestLogSettingsWire | null;
   requestLogSettingsError?: string | null;
@@ -76,6 +81,7 @@ export async function clientLoader(): Promise<LoaderData> {
   ]);
   return {
     siteName: siteResult.error ? null : siteResult.data.site_name,
+    announcement: siteResult.error ? null : (siteResult.data.announcement ?? null),
     error: siteResult.error ? siteResult.error.message : null,
     requestLogSettings: requestLogResult.error ? null : requestLogResult.data,
     requestLogSettingsError: requestLogResult.error ? requestLogResult.error.message : null,
@@ -89,6 +95,9 @@ const siteNameSchema = z.object({
   siteName: z
     .string()
     .max(SITE_NAME_MAX_LENGTH, 'settings.site.validation.tooLong'),
+  announcement: z
+    .string()
+    .max(SITE_ANNOUNCEMENT_MAX_LENGTH, 'settings.site.validation.announcementTooLong'),
 });
 
 type SiteNameFormValues = z.infer<typeof siteNameSchema>;
@@ -105,7 +114,7 @@ const parseDaysInput = (raw: string, allowBlank: boolean): { ok: true; value: nu
 export default function DashboardAdminSiteSettings({ loaderData }: Route.ComponentProps) {
   const { t } = useTranslation();
   const toasts = useOutcomeToasts();
-  const setSiteName = useSiteSettingsStore(state => state.setSiteName);
+  const setSiteSettings = useSiteSettingsStore(state => state.setSiteSettings);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const {
@@ -115,12 +124,18 @@ export default function DashboardAdminSiteSettings({ loaderData }: Route.Compone
     formState: { errors },
   } = useForm<SiteNameFormValues>({
     resolver: zodResolver(siteNameSchema),
-    defaultValues: { siteName: loaderData.siteName ?? '' },
+    defaultValues: {
+      siteName: loaderData.siteName ?? '',
+      announcement: loaderData.announcement ?? '',
+    },
   });
 
   useEffect(() => {
-    reset({ siteName: loaderData.siteName ?? '' });
-  }, [loaderData.siteName, reset]);
+    reset({
+      siteName: loaderData.siteName ?? '',
+      announcement: loaderData.announcement ?? '',
+    });
+  }, [loaderData.announcement, loaderData.siteName, reset]);
 
   const initialLogSettings = loaderData.requestLogSettings ?? null;
   const [prevLogSettings, setPrevLogSettings] = useState(initialLogSettings);
@@ -158,15 +173,25 @@ export default function DashboardAdminSiteSettings({ loaderData }: Route.Compone
     if (saving) return;
     setSaving(true);
     setSaveError(null);
-    const trimmed = values.siteName.trim();
-    const result = await putSiteSettings({ site_name: trimmed === '' ? null : trimmed });
+    const trimmedName = values.siteName.trim();
+    const trimmedAnnouncement = values.announcement.trim();
+    const result = await putSiteSettings({
+      site_name: trimmedName === '' ? null : trimmedName,
+      announcement: trimmedAnnouncement === '' ? null : trimmedAnnouncement,
+    });
     setSaving(false);
     if (result.error) {
       setSaveError(result.error.message);
       return;
     }
-    setSiteName(result.data.site_name);
-    reset({ siteName: result.data.site_name ?? '' });
+    setSiteSettings({
+      siteName: result.data.site_name,
+      announcement: result.data.announcement ?? null,
+    });
+    reset({
+      siteName: result.data.site_name ?? '',
+      announcement: result.data.announcement ?? '',
+    });
     toasts.succeed(t('settings.site.updated'));
   };
 
@@ -271,6 +296,38 @@ export default function DashboardAdminSiteSettings({ loaderData }: Route.Compone
                 header={t('settings.site.name')}
                 icon={<TextEditStyle24Regular />}
               />
+
+              <Panel className="flex flex-col gap-3 !p-4">
+                <div className="flex items-start gap-4">
+                  <span aria-hidden="true" className="mt-0.5 flex-none text-fui-fg1">
+                    <Megaphone24Regular />
+                  </span>
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <Text size={300} weight="semibold">{t('settings.site.announcement')}</Text>
+                    <Text size={200} className="text-fui-fg3">{t('settings.site.announcementHint')}</Text>
+                  </div>
+                </div>
+                <Controller
+                  control={control}
+                  name="announcement"
+                  render={({ field }) => (
+                    <Field
+                      validationMessage={errors.announcement?.message ? t(errors.announcement.message, { max: SITE_ANNOUNCEMENT_MAX_LENGTH }) : undefined}
+                      validationState={errors.announcement ? 'error' : 'none'}
+                    >
+                      <Textarea
+                        {...field}
+                        aria-label={t('settings.site.announcement')}
+                        className="w-full"
+                        disabled={saving}
+                        maxLength={SITE_ANNOUNCEMENT_MAX_LENGTH}
+                        placeholder={t('settings.site.announcementPlaceholder')}
+                        rows={4}
+                      />
+                    </Field>
+                  )}
+                />
+              </Panel>
 
               {saveError && <OutcomeMessageBar onDismiss={() => setSaveError(null)}>{saveError}</OutcomeMessageBar>}
 

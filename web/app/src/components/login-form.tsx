@@ -140,7 +140,7 @@ export function LoginForm({ oauthProviders = [] }: { readonly oauthProviders?: r
         return;
       }
       useAuthStore.getState().primeFromLogin(verifyResult.data);
-      window.location.assign('/dashboard/playground');
+      window.location.assign('/dashboard');
     } catch (error) {
       setServerError(error instanceof Error ? error.message : 'auth.login.genericError');
     }

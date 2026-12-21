@@ -134,7 +134,11 @@ export function Sidebar({
   // url(#…).
   const iconIdPrefix = useId().replace(/[^a-zA-Z0-9]/g, '');
   const valueForPath = (path: string) =>
-    dashboardPages.find(page => path === page.to || path.startsWith(`${page.to}/`))?.to ?? '';
+    dashboardPages.find(page => (
+      page.to === '/dashboard'
+        ? path === '/dashboard' || path === '/dashboard/'
+        : path === page.to || path.startsWith(`${page.to}/`)
+    ))?.to ?? '';
   const selectedValue = valueForPath(pathname);
   const pendingValue = navigation.location ? valueForPath(navigation.location.pathname) : '';
   const visibleGroups = navGroups

@@ -35,7 +35,7 @@ import { accessRecordBody, upstreamMetricsQuery, upstreamOptionsQuery, authLogin
 import { getWebSearchConfigRoute, putWebSearchConfigRoute, testWebSearchConfigRoute } from './search-config/routes.ts';
 import { webSearchUsage } from './search-usage/routes.ts';
 import { saveUpstream } from './shared/save-upstreams.ts';
-import { getRequestLogSettings, getSiteSettings, putRequestLogSettings, putSiteSettings } from './site-settings/routes.ts';
+import { getRequestLogSettings, getSiteSettings, getSystemStatus, putRequestLogSettings, putSiteSettings } from './site-settings/routes.ts';
 import { tokenUsageOverview } from './token-usage/overview.ts';
 import { tokenUsage } from './token-usage/routes.ts';
 import { upstreamMetrics } from './upstream-metrics/routes.ts';
@@ -352,6 +352,7 @@ export const createControlPlaneRoutes = <const Registrations extends readonly An
       .put('/aliases/:id', zValidator('json', updateAliasBody), updateAlias)
       .delete('/aliases/:id', deleteAlias)
       .put('/site-settings', zValidator('json', siteSettingsBody), putSiteSettings)
+      .get('/system/status', getSystemStatus)
       .get('/site-settings/request-logs', getRequestLogSettings)
       .put('/site-settings/request-logs', zValidator('json', requestLogSettingsBody), putRequestLogSettings)
       .post('/request-logs/cleanup', zValidator('json', requestLogsCleanupBody), cleanupRequestLogs)

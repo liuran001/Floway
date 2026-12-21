@@ -6,8 +6,10 @@ interface SiteSettingsStore {
   // null = not read yet, or the deployment stored no override. Both render the
   // built-in wordmark, so the store never invents a name of its own.
   siteName: string | null;
+  announcement: string | null;
   loaded: boolean;
   setSiteName: (siteName: string | null) => void;
+  setSiteSettings: (settings: { siteName: string | null; announcement: string | null }) => void;
   load: () => Promise<void>;
 }
 
@@ -15,9 +17,11 @@ let pending: Promise<void> | null = null;
 
 export const useSiteSettingsStore = create<SiteSettingsStore>((set, get) => ({
   siteName: null,
+  announcement: null,
   loaded: false,
 
   setSiteName: siteName => set({ siteName, loaded: true }),
+  setSiteSettings: ({ siteName, announcement }) => set({ siteName, announcement, loaded: true }),
 
   // The name decorates every page, so a failed read leaves the built-in
   // wordmark in place rather than taking the app down with it — that is what a
@@ -28,7 +32,13 @@ export const useSiteSettingsStore = create<SiteSettingsStore>((set, get) => ({
     if (get().loaded) return;
     pending ??= getSiteSettings()
       .then(result => {
-        if (!result.error) set({ siteName: result.data.site_name, loaded: true });
+        if (!result.error) {
+          set({
+            siteName: result.data.site_name,
+            announcement: result.data.announcement ?? null,
+            loaded: true,
+          });
+        }
       })
       .finally(() => { pending = null; });
     await pending;

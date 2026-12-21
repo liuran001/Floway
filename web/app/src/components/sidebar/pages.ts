@@ -7,6 +7,7 @@ import {
   DataPie20Color,
   DocumentText20Color,
   Gauge20Color,
+  Home20Color,
   LockShield20Color,
   People20Color,
   Person20Color,
@@ -45,6 +46,7 @@ export interface NavGroup {
 export const navGroups: NavGroup[] = [
   {
     items: [
+      { to: '/dashboard', labelKey: 'overview.title', icon: Home20Color },
       { to: '/dashboard/playground', labelKey: 'playground.title', icon: Chat20Color },
     ],
   },

@@ -8,12 +8,13 @@ import { useSiteSettingsStore } from '../../src/stores/site-settings-store';
 import { OutcomeToastProvider } from '@floway-dev/web-ui';
 import { renderInApp } from '@floway-dev/web-winui/testing';
 
-beforeEach(() => useSiteSettingsStore.setState({ siteName: null, loaded: false }));
+beforeEach(() => useSiteSettingsStore.setState({ siteName: null, announcement: null, loaded: false }));
 afterEach(() => vi.unstubAllGlobals());
 
-const renderPage = (siteName: string | null) => {
+const renderPage = (siteName: string | null, announcement: string | null = null) => {
   const loaderData = {
     siteName,
+    announcement,
     error: null,
     requestLogSettings: {
       enabled: true,
@@ -46,20 +47,27 @@ it('renders the stored name and saves a trimmed replacement into the shared stor
   const requests: Array<{ url: string; init: RequestInit | undefined }> = [];
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     requests.push({ url: String(input), init });
-    return Response.json({ site_name: 'Team Gateway' });
+    return Response.json({ site_name: 'Team Gateway', announcement: 'Welcome aboard' });
   }));
-  const view = renderPage('Old Name');
+  const view = renderPage('Old Name', 'Old Notice');
 
   const input = view.container.querySelector('input')!;
+  const textarea = screen.getByRole('textbox', { name: 'Site announcement' }) as HTMLTextAreaElement;
   expect(input.value).toBe('Old Name');
   expect(input.placeholder).toBe('Floway');
+  expect(textarea.value).toBe('Old Notice');
 
   fireEvent.change(input, { target: { value: '  Team Gateway  ' } });
+  fireEvent.change(textarea, { target: { value: '  Welcome aboard  ' } });
   await act(async () => { screen.getByRole('button', { name: 'Save' }).click(); });
 
   await waitFor(() => expect(useSiteSettingsStore.getState().siteName).toBe('Team Gateway'));
+  expect(useSiteSettingsStore.getState().announcement).toBe('Welcome aboard');
   expect(new URL(requests[0]!.url, 'http://localhost').pathname).toBe('/api/site-settings');
-  expect(JSON.parse(String(requests[0]!.init?.body))).toEqual({ site_name: 'Team Gateway' });
+  expect(JSON.parse(String(requests[0]!.init?.body))).toEqual({
+    site_name: 'Team Gateway',
+    announcement: 'Welcome aboard',
+  });
 });
 
 it('reports a failed save instead of clearing the field', async () => {

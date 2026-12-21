@@ -1,17 +1,22 @@
+import type { MouseEventHandler } from 'react';
+import { Link } from 'react-router';
+
 import flowayLogoUrl from '../assets/floway-blue.svg?no-inline';
 import { useTranslation } from '../i18n/translation';
 import { useSiteSettingsStore } from '../stores/site-settings-store';
+import { pageNavigation } from '@floway-dev/web-lib';
 
-export function FlowayLogo() {
+export function FlowayLogo({
+  onNavigate,
+  to,
+}: {
+  onNavigate?: (() => void) | undefined;
+  to?: string | undefined;
+} = {}) {
   const { t } = useTranslation();
   const siteName = useSiteSettingsStore(state => state.siteName);
-
-  return (
-    // The wordmark takes the primary text fill in both themes, as its WinUI
-    // counterpart the navigation pane title does.
-    // https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/NavigationView/NavigationView.xaml#L198
-    // https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/NavigationView/NavigationView_themeresources.xaml#L21
-    <div className="inline-flex items-center min-w-0 gap-2.5 text-fui-fg1">
+  const content = (
+    <>
       <img alt="" aria-hidden="true" className="block h-11 w-11 shrink-0 ml-[-1.5px]" src={flowayLogoUrl} />
       {/* The pane title is NoWrap in WinUI, and this one sits in a pane whose
           width is capped, so an operator-supplied name longer than the pane is
@@ -22,6 +27,33 @@ export function FlowayLogo() {
       >
         {siteName ?? t('app.title')}
       </span>
+    </>
+  );
+
+  // The wordmark takes the primary text fill in both themes, as its WinUI
+  // counterpart the navigation pane title does.
+  // https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/NavigationView/NavigationView.xaml#L198
+  // https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/NavigationView/NavigationView_themeresources.xaml#L21
+  if (to) {
+    const handleClick: MouseEventHandler<HTMLAnchorElement> = event => {
+      const followsInThisView = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+      if (followsInThisView) onNavigate?.();
+    };
+    return (
+      <Link
+        {...pageNavigation}
+        className="inline-flex items-center min-w-0 gap-2.5 text-fui-fg1 no-underline rounded-md hover:opacity-85 transition-opacity"
+        onClick={handleClick}
+        to={to}
+      >
+        {content}
+      </Link>
+    );
+  }
+
+  return (
+    <div className="inline-flex items-center min-w-0 gap-2.5 text-fui-fg1">
+      {content}
     </div>
   );
 }

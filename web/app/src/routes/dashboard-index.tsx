@@ -329,7 +329,7 @@ export default function DashboardIndex({ loaderData }: Route.ComponentProps) {
         title={t('overview.title')}
       />
 
-      <div className="flex items-center gap-2 -mt-2">
+      <div className="flex items-center gap-2">
         <Text size={300} className="text-fui-fg2">
           {t('overview.welcome', { username: loaderData.username })}
         </Text>

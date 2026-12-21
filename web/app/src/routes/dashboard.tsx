@@ -217,7 +217,7 @@ function DashboardShell({ user }: { user: AuthUser }) {
               icon={<NavigationRegular />}
               onClick={() => setNavigationOpen(true)}
             />
-            <FlowayLogo />
+            <FlowayLogo to="/dashboard" />
           </header>
           <div className="flex flex-col min-h-0 overflow-hidden">
             <div

@@ -179,7 +179,7 @@ export function Sidebar({
     >
       <NavDrawerHeader className={collapsed ? '!bg-transparent !px-[10px] !py-4' : '!bg-transparent !px-5 !py-4'}>
         <div className={collapsed ? 'flex items-center justify-center min-h-10' : 'flex items-center gap-2 min-h-10'}>
-          {!collapsed && <FlowayLogo />}
+          {!collapsed && <FlowayLogo onNavigate={onNavigate} to="/dashboard" />}
           {onNavigate ? (
             <Button
               appearance="subtle"

@@ -64,3 +64,36 @@ test('supports desktop collapse toggle with icon-only mode and hover tooltips', 
     expect(screen.getByRole('tooltip').textContent).toBe('Upstreams');
   });
 });
+
+test('brand title links back to overview and closes mobile drawer when clicked', () => {
+  const onNavigate = vi.fn();
+  const router = createMemoryRouter([
+    {
+      path: '/dashboard/playground',
+      Component: () => (
+        <Sidebar
+          onNavigate={onNavigate}
+          user={{
+            id: 2,
+            username: 'operator',
+            isAdmin: false,
+            canViewPermissions: false,
+            canViewUpstreams: false,
+            preferences: { ...defaultUserPreferences },
+          }}
+        />
+      ),
+    },
+    {
+      path: '/dashboard',
+      Component: () => <div>Overview destination</div>,
+    },
+  ], { initialEntries: ['/dashboard/playground'] });
+
+  renderInApp(<RouterProvider router={router} />);
+  const brandLink = screen.getByRole('link', { name: 'Floway' });
+  expect(brandLink.getAttribute('href')).toBe('/dashboard');
+  fireEvent.click(brandLink);
+  expect(onNavigate).toHaveBeenCalledTimes(1);
+  expect(router.state.location.pathname).toBe('/dashboard');
+});

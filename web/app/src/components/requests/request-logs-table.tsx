@@ -115,6 +115,7 @@ export function RequestLogsTable({
   loadingPage,
   hasActiveFilters,
   onSelect,
+  onOpenPayload,
   onPageChange,
   onPageSizeChange,
 }: {
@@ -130,6 +131,7 @@ export function RequestLogsTable({
   loadingPage: boolean;
   hasActiveFilters: boolean;
   onSelect: (id: string) => void;
+  onOpenPayload: (id: string) => void;
   onPageChange: (page: number) => void;
   onPageSizeChange: (pageSize: RequestLogPageSize) => void;
 }) {
@@ -315,12 +317,17 @@ export function RequestLogsTable({
                   <td className={s.td}>
                     <div className="flex items-center gap-1.5 max-w-[200px]">
                       {record.dumpAvailable && (
-                        <StatusBadge tone="accent">
-                          <span className="inline-flex items-center gap-1">
-                            <DocumentTextRegular fontSize={12} />
-                            {t('requests.logs.badges.hasDump')}
-                          </span>
-                        </StatusBadge>
+                        <Button
+                          appearance="outline"
+                          icon={<DocumentTextRegular />}
+                          size="small"
+                          onClick={event => {
+                            event.stopPropagation();
+                            onOpenPayload(record.id);
+                          }}
+                        >
+                          {t('requests.logs.badges.hasDump')}
+                        </Button>
                       )}
                       {record.errorSummary ? (
                         <TruncationTooltip content={record.errorSummary} relationship="label">

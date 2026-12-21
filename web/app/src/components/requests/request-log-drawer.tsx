@@ -102,17 +102,22 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
   );
 }
 
+export type RequestLogDrawerTab = 'overview' | 'payload';
+
 export function RequestLogDrawer({
   recordId,
+  tab,
+  onTabChange,
   onClose,
 }: {
   recordId: string | null;
+  tab: RequestLogDrawerTab;
+  onTabChange: (tab: RequestLogDrawerTab) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
   const narrow = useMediaQuery('(max-width: 900px)');
-  const [tab, setTab] = useState<'overview' | 'payload'>('overview');
   const [detailState, setDetailState] = useState<{
     id: string | null;
     detail: RequestLogDetail | null;
@@ -123,7 +128,6 @@ export function RequestLogDrawer({
   const [prevRecordId, setPrevRecordId] = useState<string | null>(recordId);
   if (prevRecordId !== recordId) {
     setPrevRecordId(recordId);
-    setTab('overview');
     setDumpState(null);
   }
 
@@ -187,7 +191,7 @@ export function RequestLogDrawer({
             <TabList
               selectedValue={tab}
               size="small"
-              onTabSelect={(_, data) => setTab(data.value as 'overview' | 'payload')}
+              onTabSelect={(_, data) => onTabChange(data.value as RequestLogDrawerTab)}
             >
               <Tab value="overview">{t('requests.logs.drawer.tabOverview')}</Tab>
               <Tab value="payload">{t('requests.logs.drawer.tabPayload')}</Tab>

@@ -7,7 +7,7 @@ import {
   fetchRequestLogStats,
   type RequestLogsQueryParams,
 } from '../api/request-logs';
-import { RequestLogDrawer } from '../components/requests/request-log-drawer';
+import { RequestLogDrawer, type RequestLogDrawerTab } from '../components/requests/request-log-drawer';
 import { RequestLogsStatsBar } from '../components/requests/request-logs-stats';
 import {
   REQUEST_LOG_PAGE_SIZES,
@@ -77,7 +77,12 @@ const parseFilters = (search: URLSearchParams): RequestLogsFilterState => ({
 
 const serializeFilters = (
   filters: RequestLogsFilterState,
-  opts: { recordId?: string | null; page?: number; pageSize?: RequestLogPageSize } = {},
+  opts: {
+    recordId?: string | null;
+    tab?: RequestLogDrawerTab;
+    page?: number;
+    pageSize?: RequestLogPageSize;
+  } = {},
 ): URLSearchParams => {
   const next = new URLSearchParams();
   if (filters.view === 'self') next.set('view', 'self');
@@ -91,7 +96,10 @@ const serializeFilters = (
   else if (filters.statusFilter === 'failures') next.set('failures', 'true');
   if (opts.page !== undefined && opts.page > 1) next.set('page', String(opts.page));
   if (opts.pageSize !== undefined && opts.pageSize !== DEFAULT_PAGE_SIZE) next.set('limit', String(opts.pageSize));
-  if (opts.recordId) next.set('record', opts.recordId);
+  if (opts.recordId) {
+    next.set('record', opts.recordId);
+    if (opts.tab === 'payload') next.set('tab', 'payload');
+  }
   return next;
 };
 
@@ -194,6 +202,7 @@ export default function DashboardMonitorRequests({ loaderData }: Route.Component
   const rewrite = useEntryRewrite();
   const filters = useMemo(() => parseFilters(searchParams), [searchParams]);
   const selectedRecordId = searchParams.get('record');
+  const drawerTab: RequestLogDrawerTab = searchParams.get('tab') === 'payload' ? 'payload' : 'overview';
 
   const [state, setState] = useState<{
     source: LoaderData;
@@ -260,9 +269,10 @@ export default function DashboardMonitorRequests({ loaderData }: Route.Component
     }, { page: 1, pageSize: state.pageSize }), rewrite);
   }, [effectiveView, rewrite, setSearchParams, state.pageSize]);
 
-  const selectRecord = useCallback((id: string | null) => {
+  const selectRecord = useCallback((id: string | null, tab: RequestLogDrawerTab = 'overview') => {
     setSearchParams(serializeFilters(effectiveFilters, {
       recordId: id,
+      tab,
       page: state.page,
       pageSize: state.pageSize,
     }), rewrite);
@@ -391,9 +401,10 @@ export default function DashboardMonitorRequests({ loaderData }: Route.Component
           hasActiveFilters={hasActiveFilters}
           hasMore={state.hasMore}
           loadingPage={loadingPage}
+          onOpenPayload={id => selectRecord(id, 'payload')}
           onPageChange={handlePageChange}
           onPageSizeChange={handlePageSizeChange}
-          onSelect={id => selectRecord(id)}
+          onSelect={id => selectRecord(id, 'overview')}
           page={state.page}
           pageSize={state.pageSize}
           records={state.records}
@@ -407,7 +418,9 @@ export default function DashboardMonitorRequests({ loaderData }: Route.Component
 
       <RequestLogDrawer
         onClose={() => selectRecord(null)}
+        onTabChange={nextTab => selectRecord(selectedRecordId, nextTab)}
         recordId={selectedRecordId}
+        tab={drawerTab}
       />
     </section>
   );

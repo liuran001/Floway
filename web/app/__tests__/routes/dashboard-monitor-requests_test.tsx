@@ -214,4 +214,87 @@ describe('requests page (per-request logs)', () => {
     expect(screen.queryByRole('tab', { name: 'Succeeded only' })).not.toBeNull();
     expect(screen.queryByRole('tab', { name: 'Failures only' })).not.toBeNull();
   });
+
+  it('opens the drawer directly on the captured payload tab when clicking the Captured button', async () => {
+    const fetchedUrls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://localhost');
+      fetchedUrls.push(url.pathname);
+      if (url.pathname === '/api/request-logs/rec-dump') {
+        const detail: RequestLogDetail = {
+          ...makeItem('rec-dump', { hasDump: true, dumpAvailable: true }),
+          usageDetail: null,
+        };
+        return Response.json(detail);
+      }
+      if (url.pathname === '/api/dump/keys/key-1/records/rec-dump') {
+        return Response.json({
+          meta: {
+            id: 'rec-dump',
+            startedAt: 1_700_000_000_000,
+            completedAt: 1_700_000_001_000,
+            method: 'POST',
+            path: '/v1/rec-dump',
+            status: 200,
+            model: 'gpt-4o',
+            inputTokens: 120,
+            outputTokens: 60,
+            requestBytes: 17,
+            responseBytes: 11,
+            durationMs: 1_000,
+            ttftMs: 180,
+            error: null,
+            upstream: null,
+            targetApi: null,
+          },
+          request: {
+            method: 'POST',
+            path: '/v1/rec-dump',
+            headers: [['content-type', 'application/json']],
+            body: { encoding: 'utf8', data: '{"hello":"world"}' },
+          },
+          response: {
+            status: 200,
+            headers: [['content-type', 'application/json']],
+            body: { type: 'bytes', encoding: 'utf8', data: '{"ok":true}' },
+          },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url.pathname}`);
+    }));
+
+    const loaderData = {
+      records: [makeItem('rec-dump', { hasDump: true, dumpAvailable: true })],
+      page: 1,
+      pageSize: 50 as const,
+      hasMore: false,
+      canViewAll: false,
+      isAdmin: false,
+      userExportEnabled: true,
+      facets: undefined,
+      stats: sampleStats,
+      error: null,
+      loadedAt: 1_700_000_005_000,
+    };
+    const router = createMemoryRouter([
+      {
+        path: '/dashboard/monitor/requests',
+        shouldRevalidate,
+        Component: () => (
+          <OutcomeToastProvider>
+            <DashboardMonitorRequests
+              loaderData={loaderData}
+              matches={[] as never}
+              params={{}}
+            />
+          </OutcomeToastProvider>
+        ),
+      },
+    ], { initialEntries: ['/dashboard/monitor/requests'] });
+
+    await act(async () => { renderInApp(<RouterProvider router={router} />); });
+    fireEvent.click(screen.getByRole('button', { name: 'Body' }));
+    await waitFor(() => expect(fetchedUrls).toContain('/api/dump/keys/key-1/records/rec-dump'));
+    expect(screen.getByRole('tab', { name: 'Captured payload' }).getAttribute('aria-selected')).toBe('true');
+  });
 });

@@ -346,7 +346,7 @@ const RequestRowContent = memo(function RequestRowContent({
             <Text size={200} className="ml-auto shrink-0 text-fui-fg3">
               {/* The narrow style, alone in the app: a trailing column in a dense
                 virtualized row has to fit "4m ago" beside the model name. */}
-              {relativeTime(record.startedAt, locale, { now, style: 'narrow' }) ?? shortDate(record.startedAt, locale)}
+              {relativeTime(record.startedAt, locale, { now, pastOnly: true, style: 'narrow' }) ?? shortDate(record.startedAt, locale)}
             </Text>
           </Tooltip>
         </div>
@@ -409,7 +409,7 @@ export function RequestListPanel(props: RequestListProps) {
   const onToggleExport = useCallback((id: string) => setExportIds(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; }), []);
   const [listRef, setListRef] = useState<ListImperativeAPI | null>(null);
   const { hostProps } = useScrollAreaHost({ axes: 'vertical', noTabIndex: true, viewport: listRef?.element ?? null });
-  const now = useNow(30_000);
+  const now = useNow(10_000);
   const compact = useMediaQuery(COMPACT_QUERY);
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolsShown = !compact || toolsOpen || !props.onFilterChange;

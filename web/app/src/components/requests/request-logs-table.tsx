@@ -141,7 +141,7 @@ export function RequestLogsTable({
   const s = useStyles();
   const { t } = useTranslation();
   const locale = useLocale();
-  const now = useNow(30_000);
+  const now = useNow(10_000);
 
   if (records.length === 0 && !loadingPage && page === 1) {
     return (
@@ -213,7 +213,7 @@ export function RequestLogsTable({
                           {record.status !== null && <HttpStatusBadge severity={severity}>{record.status}</HttpStatusBadge>}
                           <Tooltip content={dateTime(record.createdAt, locale)} relationship="description">
                             <Text size={200} className="text-fui-fg3 tabular-nums">
-                              {relativeTime(record.createdAt, locale, { now, style: 'narrow' }) ?? shortDate(record.createdAt, locale)}
+                              {relativeTime(record.createdAt, locale, { now, pastOnly: true, style: 'narrow' }) ?? shortDate(record.createdAt, locale)}
                             </Text>
                           </Tooltip>
                         </div>

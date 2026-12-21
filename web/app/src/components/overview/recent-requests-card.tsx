@@ -68,7 +68,7 @@ export function OverviewRecentRequestsCard({
                           {record.status ?? NO_READING}
                         </HttpStatusBadge>
                         <Text size={200} className="text-fui-fg3 tabular-nums">
-                          {relativeTime(record.createdAt, locale, { now, style: 'narrow' }) ?? shortDate(record.createdAt, locale)}
+                          {relativeTime(record.createdAt, locale, { now, pastOnly: true, style: 'narrow' }) ?? shortDate(record.createdAt, locale)}
                         </Text>
                       </div>
                     </td>

@@ -585,7 +585,7 @@ function ModelsCacheStatus({ cache }: { cache: UpstreamRecord['modelsCache'] }) 
     : now - cache.fetchedAt < 10_000
       ? t('models.editor.cacheFetchedNow')
       : t('models.editor.cacheFetched', {
-          time: relativeTime(cache.fetchedAt, locale, { now }) ?? dateTime(cache.fetchedAt, locale),
+          time: relativeTime(cache.fetchedAt, locale, { now, pastOnly: true }) ?? dateTime(cache.fetchedAt, locale),
         });
   const detail = lastError
     ? t('models.editor.cacheErrorDetail', { message: modelErrorExcerpt(lastError.message, MODEL_ERROR_EDITOR_LENGTH), time: dateTime(lastError.at, locale) })

@@ -55,12 +55,15 @@ const spaceChineseUnit = (formatter: Intl.RelativeTimeFormat, value: number, uni
 
 // Null past 30 days, where callers read better with an absolute date.
 // `now` is an argument so a list of rows answers to one tick of `useNow`.
+// Pass `pastOnly: true` for historical timestamps so quantized `useNow()` ticks
+// or small client/server clock skew never render a past event as "in 12s".
 export const relativeTime = (
   value: string | number,
   locale: string,
-  { now, style = 'long' }: { now: number; style?: Intl.RelativeTimeFormatStyle },
+  { now, pastOnly = false, style = 'long' }: { now: number; pastOnly?: boolean; style?: Intl.RelativeTimeFormatStyle },
 ): string | null => {
-  const deltaSeconds = Math.round((toDate(value).getTime() - now) / 1000);
+  const rawDeltaSeconds = Math.round((toDate(value).getTime() - now) / 1000);
+  const deltaSeconds = pastOnly && rawDeltaSeconds > 0 ? 0 : rawDeltaSeconds;
   const magnitude = Math.abs(deltaSeconds);
   const match = RELATIVE_UNITS.find(([limit]) => magnitude < limit);
   if (!match) return null;

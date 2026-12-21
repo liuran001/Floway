@@ -327,6 +327,6 @@ const formatLastUsedSummary = (
   t: TFunction,
 ): string => {
   if (!key.last_used_at) return t('apiKeys.list.neverUsed');
-  return relativeTime(key.last_used_at, locale, { now })
+  return relativeTime(key.last_used_at, locale, { now, pastOnly: true })
     ?? t('apiKeys.list.usedOn', { date: shortDate(key.last_used_at, locale) });
 };

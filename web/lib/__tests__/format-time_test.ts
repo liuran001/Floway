@@ -23,6 +23,12 @@ describe('relative timestamps', () => {
     expect(at(2_591_999)).toBe('in 30 days');
     expect(at(2_592_000)).toBeNull();
   });
+
+  it('clamps future deltas to now when pastOnly is enabled', () => {
+    expect(relativeTime(INSTANT_EPOCH + 12_000, 'en', { now: INSTANT_EPOCH, pastOnly: true, style: 'narrow' })).toBe('now');
+    expect(relativeTime(INSTANT_EPOCH + 12_000, 'zh-Hans', { now: INSTANT_EPOCH, pastOnly: true, style: 'narrow' })).toBe('现在');
+    expect(relativeTime(INSTANT_EPOCH - 12_000, 'zh-Hans', { now: INSTANT_EPOCH, pastOnly: true, style: 'narrow' })).toBe('12 秒前');
+  });
 });
 
 const calendarDay = new Date(2026, 9, 10, 8, 30);

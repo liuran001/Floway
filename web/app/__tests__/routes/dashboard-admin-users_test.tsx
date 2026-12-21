@@ -13,7 +13,7 @@ const groups: ControlPlaneGroup[] = [
   { id: 1, name: 'Platform', hue: 210, createdAt: '2026-10-01T00:00:00Z', deletedAt: null },
   { id: 2, name: 'Research', hue: 150, createdAt: '2026-10-01T00:00:00Z', deletedAt: null },
 ];
-const user: ControlPlaneUser = { id: 1, username: 'frank', isAdmin: true, createdAt: '2026-10-01T00:00:00Z', preferences: { ...defaultUserPreferences } };
+const user: ControlPlaneUser = { id: 1, username: 'frank', isAdmin: true, enabled: true, createdAt: '2026-10-01T00:00:00Z', preferences: { ...defaultUserPreferences } };
 const memberships = [
   { groupId: 1, userId: 1, createdAt: '2026-10-10T09:30:00Z' },
   { groupId: 2, userId: 1, createdAt: '2026-10-12T10:00:00Z' },
@@ -117,4 +117,44 @@ test('keeps an open user editor paired with the group metadata it was opened wit
   await waitFor(() => expect(groupTab.textContent).toMatch(/0$/));
   expect(screen.getByRole('dialog').textContent).toContain('Platform');
   expect(screen.getByRole('dialog').textContent).toContain('Research');
+});
+
+test('disables and re-enables a user from the users table switch', async () => {
+  const member: ControlPlaneUser = { id: 2, username: 'alice', isAdmin: false, enabled: true, createdAt: '2026-10-02T00:00:00Z', preferences: { ...defaultUserPreferences } };
+  let aliceEnabled = true;
+  const patches: Array<{ enabled: boolean }> = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const path = new URL(String(input), 'http://localhost').pathname;
+    if (path === '/api/users/2' && init?.method === 'PATCH') {
+      const parsed = JSON.parse(String(init.body)) as { enabled: boolean };
+      patches.push(parsed);
+      aliceEnabled = parsed.enabled;
+      return Response.json({ ...member, enabled: aliceEnabled, groupIds: [] });
+    }
+    if (path === '/api/user-directory') {
+      return Response.json({ users: [user, { ...member, enabled: aliceEnabled }], groups, memberships });
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return new DOMRect(0, 0, this.hasAttribute('data-measure-group') ? 100 : this.hasAttribute('data-measure-overflow') ? 24 : 1000, 24);
+  });
+  const initial = { directory: { users: [user, member], groups, memberships }, error: null };
+  const router = createMemoryRouter([{
+    path: '/dashboard', element: <OutcomeToastProvider><Outlet context={{ user }} /></OutcomeToastProvider>, children: [{
+      path: 'admin/users', loader: () => initial, shouldRevalidate,
+      Component: () => <DashboardAdminUsers loaderData={useLoaderData() as never} params={{}} matches={[] as never} />,
+    }],
+  }], { initialEntries: ['/dashboard/admin/users'] });
+  renderInApp(<RouterProvider router={router} />);
+
+  const disableSwitch = await screen.findByRole('switch', { name: 'Disable user alice' });
+  await act(async () => { fireEvent.click(disableSwitch); });
+  await waitFor(() => expect(patches).toEqual([{ enabled: false }]));
+  const enableSwitch = await screen.findByRole('switch', { name: 'Enable user alice' });
+  expect(screen.getByText('Disabled')).toBeTruthy();
+
+  await act(async () => { fireEvent.click(enableSwitch); });
+  await waitFor(() => expect(patches).toEqual([{ enabled: false }, { enabled: true }]));
+  await screen.findByRole('switch', { name: 'Disable user alice' });
 });

@@ -51,4 +51,24 @@ describe.each(backends)('UsersRepo (%s)', (_label, makeRepo) => {
     await repo.users.save(sampleUser({ id: 2, username: 'alice' }));
     await expect(repo.users.save(sampleUser({ id: 3, username: 'Alice' }))).rejects.toThrow();
   });
+
+  test('defaults enabled to true and persists disabled/re-enabled state', async () => {
+    const repo = await makeRepo();
+    const created = await repo.users.createNewUser({
+      username: 'alice',
+      passwordHash: 'pbkdf2-sha256$600000$YQ==$YQ==',
+      isAdmin: false,
+      createdAt: '2026-06-07T00:00:00.000Z',
+      deletedAt: null,
+    });
+    expect(created.enabled).toBe(true);
+    expect((await repo.users.getById(created.id))?.enabled).toBe(true);
+
+    await repo.users.save({ ...created, enabled: false });
+    expect((await repo.users.getById(created.id))?.enabled).toBe(false);
+    expect((await repo.readUserDirectory()).users.find(u => u.id === created.id)?.enabled).toBe(false);
+
+    await repo.users.save({ ...created, enabled: true });
+    expect((await repo.users.getById(created.id))?.enabled).toBe(true);
+  });
 });

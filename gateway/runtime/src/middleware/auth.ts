@@ -27,7 +27,7 @@ export interface AuthVars {
 // Default to `string` for handlers that don't read a path param.
 export type AuthedContext<Path extends string = string> = Context<{ Variables: AuthVars }, Path>;
 
-export type ApiKeyAuthFailureReason = 'invalid_api_key' | 'api_key_disabled';
+export type ApiKeyAuthFailureReason = 'invalid_api_key' | 'api_key_disabled' | 'user_disabled';
 
 export type AuthFailureReason =
   | 'missing_credentials'
@@ -146,9 +146,9 @@ export const controlPlaneAuthMiddleware = async (c: AuthedContext, next: Next) =
     const session = await repo.sessions.getByIdAndTouch(sessionToken);
     if (!session) return c.json({ error: 'Invalid session' }, 401);
     const user = await repo.users.getById(session.userId);
-    if (!user) {
+    if (!user || user.enabled === false) {
       await repo.sessions.deleteById(sessionToken);
-      return c.json({ error: 'Invalid session' }, 401);
+      return c.json({ error: user ? 'Account is disabled' : 'Invalid session' }, 401);
     }
     c.set('user', user);
     c.set('sessionId', sessionToken);
@@ -192,6 +192,12 @@ export const resolveAuthenticatedApiKey = async (
     return {
       ok: false,
       failure: { status: 401, reason: 'invalid_api_key', message: 'Invalid API key.' },
+    };
+  }
+  if (user.enabled === false) {
+    return {
+      ok: false,
+      failure: { status: 401, reason: 'user_disabled', message: 'User account is disabled.' },
     };
   }
   if (!apiKey.enabled) {

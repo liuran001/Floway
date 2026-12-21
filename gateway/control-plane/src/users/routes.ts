@@ -56,6 +56,7 @@ export const createUser = async (c: CtxWithJson<typeof createUserBody>) => {
     username: body.username,
     passwordHash: await hashPassword(body.password),
     isAdmin: body.isAdmin ?? false,
+    enabled: body.enabled ?? true,
     createdAt: new Date().toISOString(),
     deletedAt: null,
   });
@@ -98,6 +99,12 @@ export const updateUser = async (c: CtxWithJson<typeof updateUserBody>) => {
   if (id === actorId && body.isAdmin === false) {
     return c.json({ error: 'You cannot remove your own administrator access.' }, 400);
   }
+  if (id === SEED_ADMIN_USER_ID && body.enabled === false) {
+    return c.json({ error: 'The primary administrator cannot be disabled.' }, 400);
+  }
+  if (id === actorId && body.enabled === false) {
+    return c.json({ error: 'You cannot disable your own account.' }, 400);
+  }
   if (body.username !== undefined && body.username !== existing.username) {
     const dup = await repo.users.findByUsername(body.username);
     if (dup && dup.id !== id) return c.json({ error: 'That username is already taken (usernames are case-insensitive).' }, 400);
@@ -109,10 +116,18 @@ export const updateUser = async (c: CtxWithJson<typeof updateUserBody>) => {
     overrides.passwordChangeRequired = false;
   }
   if (body.isAdmin !== undefined) overrides.isAdmin = body.isAdmin;
+  if (body.enabled !== undefined) overrides.enabled = body.enabled;
   const next: User = { ...existing, ...overrides };
   await repo.users.save(next, body.groupIds);
 
-  if (body.password !== undefined) {
+  const disabling = existing.enabled !== false && body.enabled === false;
+  if (disabling) {
+    const keys = await repo.apiKeys.listByUserId(id);
+    for (const key of keys) {
+      await notifyDisabledBestEffort(key.id, 'disableUser');
+    }
+    await repo.sessions.deleteByUserId(id);
+  } else if (body.password !== undefined) {
     const sessionId = sessionIdFromContext(c);
     if (sessionId) await repo.sessions.deleteByUserIdExcept(id, sessionId);
     else await repo.sessions.deleteByUserId(id);

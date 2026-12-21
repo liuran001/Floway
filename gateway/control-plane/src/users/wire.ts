@@ -27,6 +27,7 @@ export const userToDirectoryWire = (user: User, preferences: UserPreferences) =>
   id: user.id,
   username: user.username,
   isAdmin: user.isAdmin,
+  enabled: user.enabled !== false,
   preferences,
   createdAt: user.createdAt,
 });

@@ -330,6 +330,10 @@ export const passkeyLoginVerify = async (c: CtxWithJson<typeof passkeyAuthVerify
     await repo.authChallenges.delete(body.challengeKey);
     return c.json({ error: 'Account not found.' }, 400);
   }
+  if (user.enabled === false) {
+    await repo.authChallenges.delete(body.challengeKey);
+    return c.json({ error: 'This account has been disabled.' }, 403);
+  }
   const config = webauthnConfig(c);
   try {
     const transports = parseTransports(passkey.transports);

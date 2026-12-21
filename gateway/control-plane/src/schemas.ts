@@ -104,6 +104,7 @@ export const createUserBody = z.object({
   username: usernameSchema,
   password: passwordSchema,
   isAdmin: z.boolean().exactOptional(),
+  enabled: z.boolean().exactOptional(),
   groupIds: z.array(z.number().int().positive()).exactOptional(),
 });
 
@@ -111,6 +112,7 @@ export const updateUserBody = z.object({
   username: usernameSchema.exactOptional(),
   password: passwordSchema.exactOptional(),
   isAdmin: z.boolean().exactOptional(),
+  enabled: z.boolean().exactOptional(),
   groupIds: z.array(z.number().int().positive()).exactOptional(),
 });
 

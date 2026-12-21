@@ -87,6 +87,7 @@ export default function DashboardAdminUsers({ loaderData }: Route.ComponentProps
   };
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [togglingEnabled, setTogglingEnabled] = useState(false);
   const [deletingGroup, setDeletingGroup] = useState(false);
   const [deleteGroupError, setDeleteGroupError] = useState<string | null>(null);
 
@@ -97,7 +98,7 @@ export default function DashboardAdminUsers({ loaderData }: Route.ComponentProps
     setPageError(next.error);
   }, [data]);
   const { refresh, refreshing } = useRefresh(reload);
-  const busy = refreshing || deleting || deletingGroup || changingMember;
+  const busy = refreshing || deleting || deletingGroup || changingMember || togglingEnabled;
 
   const afterSaved = async (savedId?: number) => {
     await refresh();
@@ -107,6 +108,29 @@ export default function DashboardAdminUsers({ loaderData }: Route.ComponentProps
     if (!refreshed) {
       const error = useAuthStore.getState().error;
       if (error) setPageError(error.message);
+    }
+  };
+
+  const toggleUserEnabled = async (target: ControlPlaneUser, enabled: boolean) => {
+    setTogglingEnabled(true);
+    setPageError(null);
+    const action = enabled ? 'enable' : 'disable';
+    const handle = toasts.start(t(`directory.users.toast.${action}.pending`, { username: target.username }));
+    try {
+      const result = await callApi(() =>
+        api.api.users[':id'].$patch({
+          param: { id: String(target.id) },
+          json: { enabled },
+        }));
+      if (result.error) {
+        handle.settle();
+        setPageError(result.error.message);
+        return;
+      }
+      handle.succeed(t(`directory.users.toast.${action}.success`, { username: target.username }));
+      await refresh();
+    } finally {
+      setTogglingEnabled(false);
     }
   };
 
@@ -185,7 +209,7 @@ export default function DashboardAdminUsers({ loaderData }: Route.ComponentProps
     <section aria-busy={busy} className="dashboard-page">
       <PageHeader
         actions={<ResourceListActions
-          disabled={deleting || deletingGroup || changingMember}
+          disabled={deleting || deletingGroup || changingMember || togglingEnabled}
           onRefresh={() => void refresh()}
           refreshLabel={t('directory.users.actions.refresh')}
           refreshing={refreshing}
@@ -223,6 +247,7 @@ export default function DashboardAdminUsers({ loaderData }: Route.ComponentProps
           onDelete={openDeleteDialog}
           onEdit={user => editorDialog.open({ kind: 'edit', user, groupIds: directoryIndex!.groupsByUser.get(user.id)!.map(group => group.id), groups: directoryIndex!.groupOptions })}
           onResetPassword={passwordDialog.open}
+          onToggleEnabled={(target, enabled) => void toggleUserEnabled(target, enabled)}
           users={visibleUsers!}
           groupsByUser={directoryIndex!.groupsByUser}
         /></ResourceListPanel> : needle && visibleGroups!.length === 0 ? <Panel><EmptyStateLine>{t('directory.groups.noMatches')}</EmptyStateLine></Panel> : <GroupsMasterDetail

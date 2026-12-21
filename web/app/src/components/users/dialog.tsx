@@ -1,4 +1,4 @@
-import { PersonRibbon24Regular } from '@fluentui/react-icons';
+import { PersonAvailable24Regular, PersonProhibited24Regular, PersonRibbon24Regular } from '@fluentui/react-icons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useCallback, useMemo, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
@@ -23,6 +23,7 @@ interface UserFormValues {
   username: string;
   password: string;
   isAdmin: boolean;
+  enabled: boolean;
   groupIds: string[];
 }
 
@@ -51,6 +52,7 @@ export function UserDialog(props: UserDialogProps) {
       username: z.string().regex(/^[a-zA-Z0-9_.-]{1,64}$/, 'directory.users.validation.username'),
       password: z.string().max(1024, 'directory.users.validation.passwordMax'),
       isAdmin: z.boolean(),
+      enabled: z.boolean(),
       groupIds: z.array(z.string()),
     }).superRefine((value, ctx) => {
       if (mode === 'create' && !value.password) {
@@ -89,7 +91,7 @@ export function UserDialog(props: UserDialogProps) {
         : await callApi(() => api.api.users[':id'].$patch({
             param: { id: String(props.user.id) }, json: {
               username,
-              ...(!adminLocked ? { isAdmin: form.isAdmin } : {}),
+              ...(!adminLocked ? { isAdmin: form.isAdmin, enabled: form.enabled } : {}),
               groupIds: form.groupIds.map(Number),
             },
           }));
@@ -167,6 +169,21 @@ export function UserDialog(props: UserDialogProps) {
         header={t('directory.users.form.administrator')}
         icon={<PersonRibbon24Regular />}
       />
+      {mode === 'edit' && (
+        <SettingsCard
+          action={<SettingsSwitch
+            checked={values.enabled}
+            disabled={saving || adminLocked}
+            label={t('directory.users.form.enabled')}
+            onChange={checked => setValue('enabled', checked, { shouldValidate: true })}
+          />}
+          description={adminLocked
+            ? t(props.user.id === 1 ? 'directory.users.form.userOneEnabledLocked' : 'directory.users.form.selfEnabledLocked')
+            : t('directory.users.form.enabledDescription')}
+          header={t('directory.users.form.enabled')}
+          icon={values.enabled ? <PersonAvailable24Regular /> : <PersonProhibited24Regular />}
+        />
+      )}
       {/* A new user holds no rule of their own, so without a group a
           non-administrator starts with no upstream at all. */}
       {mode === 'create' && !values.isAdmin && values.groupIds.length === 0 && (
@@ -182,6 +199,7 @@ const userFormDefaults = (user: ControlPlaneUser | null, groupIds: readonly numb
     username: user?.username ?? '',
     password: '',
     isAdmin: user?.isAdmin ?? false,
+    enabled: user?.enabled ?? true,
     groupIds: groupIds.map(String),
   };
 };

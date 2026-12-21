@@ -9,7 +9,7 @@ import { OutcomeToastProvider } from '@floway-dev/web-ui';
 import { renderInApp } from '@floway-dev/web-winui/testing';
 
 const user: ControlPlaneUser = {
-  id: 2, username: 'operator', isAdmin: false,
+  id: 2, username: 'operator', isAdmin: false, enabled: true,
   createdAt: '2026-01-01T00:00:00.000Z',
   preferences: { ...defaultUserPreferences },
 };
@@ -36,7 +36,7 @@ describe('user identity settings', () => {
     expect(fetch).toHaveBeenCalledOnce();
     expect(fetch).toHaveBeenCalledWith(mode === 'create' ? '/api/users' : '/api/users/2', expect.objectContaining({
       method: mode === 'create' ? 'POST' : 'PATCH',
-      body: JSON.stringify({ username: 'operator', ...(mode === 'create' ? { password: 'password' } : {}), isAdmin: false, groupIds: [] }),
+      body: JSON.stringify({ username: 'operator', ...(mode === 'create' ? { password: 'password' } : {}), isAdmin: false, ...(mode === 'edit' ? { enabled: true } : {}), groupIds: [] }),
     }));
   });
 });

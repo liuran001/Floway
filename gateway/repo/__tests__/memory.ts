@@ -182,6 +182,7 @@ const SEED_ADMIN_USER: User = {
   username: 'admin',
   passwordHash: null,
   isAdmin: true,
+  enabled: true,
   createdAt: new Date(0).toISOString(),
   deletedAt: null,
 };
@@ -222,7 +223,7 @@ class MemoryUsersRepo implements UsersRepo {
     const collision = this.users.find(u => usernamesMatch(u.username, template.username) && u.deletedAt === null);
     if (collision) throw new Error(`username taken: ${template.username}`);
     const id = this.users.reduce((max, u) => Math.max(max, u.id), 0) + 1;
-    const user: User = { ...template, id };
+    const user: User = { ...template, enabled: template.enabled !== false, id };
     this.users.push(user);
     return Promise.resolve({ ...user });
   }
@@ -233,9 +234,10 @@ class MemoryUsersRepo implements UsersRepo {
     // can carry a username already in use by an active row without colliding.
     const collision = this.users.find(u => usernamesMatch(u.username, user.username) && u.deletedAt === null && u.id !== user.id);
     if (collision && user.deletedAt === null) throw new Error(`username taken: ${user.username}`);
+    const normalized: User = { ...user, enabled: user.enabled !== false };
     const i = this.users.findIndex(u => u.id === user.id);
-    if (i >= 0) this.users[i] = { ...user };
-    else this.users.push({ ...user });
+    if (i >= 0) this.users[i] = normalized;
+    else this.users.push(normalized);
     if (groupIds !== undefined) await this.groups.replaceUserGroups(user.id, groupIds);
   }
 

@@ -61,6 +61,7 @@ const SEED_ADMIN: User = {
   username: 'admin',
   passwordHash: null,
   isAdmin: true,
+  enabled: true,
   createdAt: '2026-01-01T00:00:00.000Z',
   deletedAt: null,
 };
@@ -70,6 +71,7 @@ const USER_BOB: User = {
   username: 'bob',
   passwordHash: 'pbkdf2-sha256$600000$c2FsdA==$aGFzaA==',
   isAdmin: false,
+  enabled: true,
   createdAt: '2026-02-01T00:00:00.000Z',
   deletedAt: null,
 };

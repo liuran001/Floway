@@ -8,6 +8,7 @@ import { useLocale } from '@floway-dev/web-i18n';
 import { dateTime, shortDate } from '@floway-dev/web-lib';
 import {
   ResourceListEmptyState,
+  StatusBadge,
   TABLE_ACTIONS_WIDTH,
   TableActions,
   TableActionsHeader,
@@ -16,6 +17,7 @@ import {
 } from '@floway-dev/web-ui';
 import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
 import {
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -31,6 +33,7 @@ export function UsersTable({
   onDelete,
   onEdit,
   onResetPassword,
+  onToggleEnabled,
   users,
   groupsByUser,
 }: {
@@ -39,6 +42,7 @@ export function UsersTable({
   onDelete: (user: ControlPlaneUser) => void;
   onEdit: (user: ControlPlaneUser) => void;
   onResetPassword: (user: ControlPlaneUser) => void;
+  onToggleEnabled: (user: ControlPlaneUser, enabled: boolean) => void;
   users: ControlPlaneUser[];
   groupsByUser: ReadonlyMap<number, readonly ControlPlaneGroup[]>;
 }) {
@@ -51,11 +55,12 @@ export function UsersTable({
 
   return (
     <ScrollArea axes="horizontal" className="min-w-0">
-      <Table aria-label={t('directory.users.table.label')} className="min-w-[820px]" style={{ tableLayout: 'auto' }}>
-        <TableColumns widths={['22%', null, '50%', TABLE_ACTIONS_WIDTH]} />
+      <Table aria-label={t('directory.users.table.label')} className="min-w-[880px]" style={{ tableLayout: 'auto' }}>
+        <TableColumns widths={['22%', null, null, '42%', TABLE_ACTIONS_WIDTH]} />
         <TableHeader>
           <TableRow>
             <TableHeaderCell>{t('directory.users.table.username')}</TableHeaderCell>
+            <TableHeaderCell className="whitespace-nowrap">{t('directory.users.table.status')}</TableHeaderCell>
             <TableHeaderCell className="whitespace-nowrap">{t('directory.users.table.created')}</TableHeaderCell>
             <TableHeaderCell>{t('directory.users.table.groups')}</TableHeaderCell>
             <TableActionsHeader />
@@ -66,7 +71,34 @@ export function UsersTable({
             const protectedUser = user.id === 1 || user.id === actorId;
             return (
               <TableRow key={user.id}>
-                <TableCell><button aria-description={user.isAdmin ? t('directory.users.role.admin') : undefined} aria-label={user.username} className="winui-focus-rect floway-identity-action" disabled={disabled} onClick={() => onEdit(user)} type="button"><UserIdentity isAdmin={user.isAdmin} username={user.username} /></button></TableCell>
+                <TableCell className={user.enabled ? undefined : 'opacity-65'}>
+                  <button
+                    aria-description={user.isAdmin ? t('directory.users.role.admin') : undefined}
+                    aria-label={user.username}
+                    className="winui-focus-rect floway-identity-action"
+                    disabled={disabled}
+                    onClick={() => onEdit(user)}
+                    type="button"
+                  >
+                    <UserIdentity isAdmin={user.isAdmin} username={user.username} />
+                  </button>
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
+                  <div className="inline-flex items-center gap-2">
+                    <Switch
+                      aria-label={t(
+                        user.enabled ? 'directory.users.actions.disableNamed' : 'directory.users.actions.enableNamed',
+                        { name: user.username },
+                      )}
+                      checked={user.enabled}
+                      disabled={disabled || protectedUser}
+                      onChange={(_, data) => onToggleEnabled(user, data.checked)}
+                    />
+                    <StatusBadge tone={user.enabled ? 'success' : 'danger'}>
+                      {t(user.enabled ? 'directory.users.status.enabled' : 'directory.users.status.disabled')}
+                    </StatusBadge>
+                  </div>
+                </TableCell>
                 <TableCell className="whitespace-nowrap">
                   <Tooltip content={dateTime(user.createdAt, locale)} relationship="description">
                     <time className="winui-focus-rect floway-control-label whitespace-nowrap" dateTime={user.createdAt} tabIndex={0}>{shortDate(user.createdAt, locale)}</time>

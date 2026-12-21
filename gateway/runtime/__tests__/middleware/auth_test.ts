@@ -266,3 +266,64 @@ test('resolveAuthenticatedAdminKey throws when seed admin user is missing', asyn
   const res = await app.request('/check');
   assertEquals(res.status, 500);
 });
+
+test('disabled user sessions are invalidated and API keys are rejected until re-enabled', async () => {
+  const { repo } = await setupAppTest();
+  await repo.users.save({
+    id: 2,
+    username: 'alice',
+    passwordHash: 'pbkdf2-sha256$600000$YQ==$YQ==',
+    isAdmin: false,
+    enabled: true,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    deletedAt: null,
+  });
+  const key = {
+    id: 'key-alice',
+    userId: 2,
+    name: 'Alice Key',
+    key: 'sk-alice-disabled-test',
+    serverSecret: 'a'.repeat(64),
+    createdAt: '2026-01-01T00:00:00.000Z',
+    enabled: true,
+    upstreamIds: null,
+    deletedAt: null,
+    dumpRetentionSeconds: null,
+  };
+  await repo.apiKeys.save(key);
+  const session = await repo.sessions.create(2);
+
+  // Active user works on both control-plane session and data-plane API key.
+  assertEquals((await controlPlaneAuthTestApp().request('/api/keys', { headers: { 'x-floway-session': session.id } })).status, 200);
+  assertEquals((await apiKeyOnlyAuthTestApp().request('/v1/chat/completions', { method: 'POST', headers: { 'x-api-key': key.key } })).status, 200);
+
+  // Disabling the user blocks active sessions and API keys immediately.
+  const alice = (await repo.users.getById(2))!;
+  await repo.users.save({ ...alice, enabled: false });
+
+  const sessionRes = await controlPlaneAuthTestApp().request('/api/keys', { headers: { 'x-floway-session': session.id } });
+  assertEquals(sessionRes.status, 401);
+  expect(await sessionRes.json()).toEqual({ error: 'Account is disabled' });
+  expect(await repo.sessions.getByIdAndTouch(session.id)).toBeNull();
+
+  const keyRes = await apiKeyOnlyAuthTestApp().request('/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'x-api-key': key.key },
+  });
+  assertEquals(keyRes.status, 401);
+  expect(await keyRes.json()).toEqual({
+    status: 401,
+    reason: 'user_disabled',
+    message: 'User account is disabled.',
+  });
+
+  const resolvedDisabled = await resolveAuthenticatedApiKey(repo, key.key);
+  expect(resolvedDisabled).toEqual({
+    ok: false,
+    failure: { status: 401, reason: 'user_disabled', message: 'User account is disabled.' },
+  });
+
+  // Re-enabling the user restores API key access without touching api_keys.enabled.
+  await repo.users.save({ ...alice, enabled: true });
+  assertEquals((await apiKeyOnlyAuthTestApp().request('/v1/chat/completions', { method: 'POST', headers: { 'x-api-key': key.key } })).status, 200);
+});

@@ -71,6 +71,7 @@ const resolveOAuthUser = async (provider: OAuthProvider, profile: OAuthProviderP
   if (existing) {
     const user = await repo.users.getById(existing.userId);
     if (!user) return { ok: false, status: 403, error: 'This account has been deleted.' };
+    if (user.enabled === false) return { ok: false, status: 403, error: 'This account has been disabled.' };
     return { ok: true, user };
   }
 
@@ -101,7 +102,10 @@ const resolveOAuthUser = async (provider: OAuthProvider, profile: OAuthProviderP
     if (raced !== null) {
       await repo.users.softDelete(user.id);
       const winner = await repo.users.getById(raced.userId);
-      if (winner) return { ok: true, user: winner };
+      if (winner) {
+        if (winner.enabled === false) return { ok: false, status: 403, error: 'This account has been disabled.' };
+        return { ok: true, user: winner };
+      }
     }
     throw error;
   }

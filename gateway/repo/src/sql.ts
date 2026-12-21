@@ -326,18 +326,20 @@ interface UserRow {
   username: string;
   password_hash: string | null;
   is_admin: number;
+  enabled?: number;
   created_at: string;
   deleted_at: string | null;
   password_change_required?: number;
 }
 
-const USER_COLUMNS = 'id, username, password_hash, is_admin, created_at, deleted_at, password_change_required';
+const USER_COLUMNS = 'id, username, password_hash, is_admin, enabled, created_at, deleted_at, password_change_required';
 
 const toUser = (row: UserRow): User => ({
   id: row.id,
   username: row.username,
   passwordHash: row.password_hash,
   isAdmin: row.is_admin === 1,
+  enabled: row.enabled !== 0,
   createdAt: row.created_at,
   deletedAt: row.deleted_at,
   passwordChangeRequired: row.password_change_required === 1,
@@ -380,33 +382,36 @@ class SqlUsersRepo implements UsersRepo {
     // INSERT ... SELECT computes id = MAX(id) + 1 in one statement, so
     // concurrent admin creates serialize on D1's per-database write lock and
     // pick distinct ids.
+    const enabled = template.enabled !== false;
     const row = await this.db
       .prepare(
-        `INSERT INTO users (id, username, password_hash, is_admin, created_at, deleted_at, password_change_required)
-         SELECT COALESCE(MAX(id), 0) + 1, ?, ?, ?, ?, ?, ? FROM users
+        `INSERT INTO users (id, username, password_hash, is_admin, enabled, created_at, deleted_at, password_change_required)
+         SELECT COALESCE(MAX(id), 0) + 1, ?, ?, ?, ?, ?, ?, ? FROM users
          RETURNING id`,
       )
       .bind(
         template.username,
         template.passwordHash,
         template.isAdmin ? 1 : 0,
+        enabled ? 1 : 0,
         template.createdAt,
         template.deletedAt,
         template.passwordChangeRequired === true ? 1 : 0,
       )
       .first<{ id: number }>();
     if (!row) throw new Error('createNewUser: insert returned no rows');
-    return { ...template, id: row.id };
+    return { ...template, enabled, id: row.id };
   }
 
   async save(user: User, groupIds?: readonly number[]): Promise<void> {
     const save = this.db
       .prepare(
-        `INSERT INTO users (${USER_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO users (${USER_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET
            username = excluded.username,
            password_hash = excluded.password_hash,
            is_admin = excluded.is_admin,
+           enabled = excluded.enabled,
            deleted_at = excluded.deleted_at,
            password_change_required = excluded.password_change_required`,
       )
@@ -415,6 +420,7 @@ class SqlUsersRepo implements UsersRepo {
         user.username,
         user.passwordHash,
         user.isAdmin ? 1 : 0,
+        user.enabled !== false ? 1 : 0,
         user.createdAt,
         user.deletedAt,
         user.passwordChangeRequired === true ? 1 : 0,
@@ -2557,7 +2563,7 @@ export class SqlRepo implements Repo {
     const { results } = await this.db.prepare(`
       SELECT 'user' AS kind, id, json_object(
         'id', id, 'username', username, 'password_hash', password_hash,
-        'is_admin', is_admin,
+        'is_admin', is_admin, 'enabled', enabled,
         'created_at', created_at, 'deleted_at', deleted_at,
         'password_change_required', password_change_required
       ) AS record FROM users WHERE deleted_at IS NULL

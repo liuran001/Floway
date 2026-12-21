@@ -1709,6 +1709,8 @@ const zhHansCN = {
         actions: {
           create: '新建用户',
           editNamed: '编辑用户 {{name}}',
+          enableNamed: '启用用户 {{name}}',
+          disableNamed: '禁用用户 {{name}}',
           resetPasswordNamed: '重置用户 {{name}} 的密码',
           delete: '删除用户',
           deleteNamed: '删除用户 {{name}}',
@@ -1724,6 +1726,14 @@ const zhHansCN = {
             pending: '正在保存用户 {{username}}',
             success: '已保存用户 {{username}}',
           },
+          enable: {
+            pending: '正在启用用户 {{username}}',
+            success: '已启用用户 {{username}}',
+          },
+          disable: {
+            pending: '正在禁用用户 {{username}}',
+            success: '已禁用用户 {{username}}',
+          },
           password: {
             pending: '正在重置 {{username}} 的密码',
             success: '已重置 {{username}} 的密码',
@@ -1736,8 +1746,13 @@ const zhHansCN = {
         table: {
           label: 'Floway 用户',
           username: '用户名',
+          status: '状态',
           created: '创建时间',
           groups: '用户组',
+        },
+        status: {
+          enabled: '正常',
+          disabled: '已禁用',
         },
         role: {
           admin: '管理员',
@@ -1757,6 +1772,10 @@ const zhHansCN = {
           administratorDescription: '可以管理用户、权限、上游、备份与恢复以及站点设置',
           userOneLocked: '无法取消初始管理员的管理员权限',
           selfLocked: '不能取消自己的管理员权限',
+          enabled: '账号状态',
+          enabledDescription: '禁用后该用户无法登录且名下所有 API 密钥均无法请求，重新启用即可恢复',
+          userOneEnabledLocked: '无法禁用初始管理员账号',
+          selfEnabledLocked: '不能禁用当前登录的账号',
         },
         validation: {
           username: '用户名须为 1-64 位字母、数字、点、连字符或下划线。',

@@ -96,6 +96,8 @@ export interface User {
   // dev-only passwordless shortcut when ADMIN_KEY is unset).
   passwordHash: string | null;
   isAdmin: boolean;
+  // Defaults to true when omitted; false blocks all dashboard sign-in, active sessions, and API key requests.
+  enabled?: boolean;
   createdAt: string;
   deletedAt: string | null;
   // Legacy new-api password hashes and admin-forced resets require the user

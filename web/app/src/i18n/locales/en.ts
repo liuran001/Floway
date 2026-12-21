@@ -1720,6 +1720,8 @@ const en = {
         actions: {
           create: 'New user',
           editNamed: 'Edit user {{name}}',
+          enableNamed: 'Enable user {{name}}',
+          disableNamed: 'Disable user {{name}}',
           resetPasswordNamed: 'Reset the password of user {{name}}',
           delete: 'Delete user',
           deleteNamed: 'Delete user {{name}}',
@@ -1735,6 +1737,14 @@ const en = {
             pending: 'Saving user {{username}}',
             success: 'Saved user {{username}}',
           },
+          enable: {
+            pending: 'Enabling user {{username}}',
+            success: 'Enabled user {{username}}',
+          },
+          disable: {
+            pending: 'Disabling user {{username}}',
+            success: 'Disabled user {{username}}',
+          },
           password: {
             pending: 'Resetting the password of {{username}}',
             success: 'Reset the password of {{username}}',
@@ -1747,8 +1757,13 @@ const en = {
         table: {
           label: 'Floway users',
           username: 'Username',
+          status: 'Status',
           created: 'Created',
           groups: 'Groups',
+        },
+        status: {
+          enabled: 'Enabled',
+          disabled: 'Disabled',
         },
         role: {
           admin: 'Administrator',
@@ -1768,6 +1783,10 @@ const en = {
           administratorDescription: 'Full access to users, permissions, upstreams, backup and restore, and site settings',
           userOneLocked: 'The primary administrator must keep administrator access',
           selfLocked: 'You cannot remove your own administrator access',
+          enabled: 'Account enabled',
+          enabledDescription: 'Disabled accounts cannot sign in and none of their API keys may be used until re-enabled',
+          userOneEnabledLocked: 'The primary administrator cannot be disabled',
+          selfEnabledLocked: 'You cannot disable your own account',
         },
         validation: {
           username: 'Use 1-64 letters, numbers, dots, hyphens, or underscores.',

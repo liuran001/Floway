@@ -188,3 +188,62 @@ test('x-floway-admin-key updates own preferences and revokes all sessions on pas
   assertEquals(resetSelf.status, 200);
   expect(await repo.sessions.getByIdAndTouch(adminSession)).toBeNull();
 });
+
+test('disabling a user revokes sessions, blocks login and API keys, and re-enabling restores access', async () => {
+  const { adminSession, repo } = await setupAppTest();
+  // Primary administrator cannot be disabled.
+  assertEquals((await adminPatch(adminSession, 1, { enabled: false })).status, 400);
+
+  const createdRes = await adminPost(adminSession, { username: 'carol', password: 'secret-password' });
+  assertEquals(createdRes.status, 201);
+  const { user: carol } = (await createdRes.json()) as { user: { id: number; enabled: boolean } };
+  assertEquals(carol.enabled, true);
+
+  const [carolKey] = await repo.apiKeys.listByUserId(carol.id);
+  const loginBefore = await requestApp('/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'carol', password: 'secret-password' }),
+  });
+  assertEquals(loginBefore.status, 200);
+  const { token: carolSession } = (await loginBefore.json()) as { token: string };
+
+  // API key works before disabling.
+  const meKeyBefore = await requestApp('/auth/me', { headers: { 'x-api-key': carolKey.key } });
+  assertEquals(meKeyBefore.status, 200);
+
+  // Disable user.
+  const disableRes = await adminPatch(adminSession, carol.id, { enabled: false });
+  assertEquals(disableRes.status, 200);
+  expect(((await disableRes.json()) as { enabled: boolean }).enabled).toBe(false);
+
+  // Existing session was revoked, password login is blocked (403), and API key is blocked (401).
+  expect(await repo.sessions.getByIdAndTouch(carolSession)).toBeNull();
+  const meSessionDisabled = await requestApp('/auth/me', { headers: { 'x-floway-session': carolSession } });
+  assertEquals(meSessionDisabled.status, 401);
+
+  const loginDisabled = await requestApp('/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'carol', password: 'secret-password' }),
+  });
+  assertEquals(loginDisabled.status, 403);
+
+  const meKeyDisabled = await requestApp('/auth/me', { headers: { 'x-api-key': carolKey.key } });
+  assertEquals(meKeyDisabled.status, 401);
+
+  // Re-enable user: login and API key immediately work again.
+  const enableRes = await adminPatch(adminSession, carol.id, { enabled: true });
+  assertEquals(enableRes.status, 200);
+  expect(((await enableRes.json()) as { enabled: boolean }).enabled).toBe(true);
+
+  const loginRestored = await requestApp('/auth/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'carol', password: 'secret-password' }),
+  });
+  assertEquals(loginRestored.status, 200);
+
+  const meKeyRestored = await requestApp('/auth/me', { headers: { 'x-api-key': carolKey.key } });
+  assertEquals(meKeyRestored.status, 200);
+});

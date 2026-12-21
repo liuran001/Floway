@@ -50,6 +50,7 @@ export const resolveLoginUser = async (c: CtxWithJson<typeof authLoginBody>): Pr
 export const authLogin = async (c: CtxWithJson<typeof authLoginBody>) => {
   const resolved = await resolveLoginUser(c);
   if (!resolved) return c.json({ error: 'Invalid username or password' }, 401);
+  if (resolved.user.enabled === false) return c.json({ error: 'This account has been disabled.' }, 403);
   return c.json(await completeLoginResponse(resolved.user, {
     skipTwoFactor: resolved.viaAdminKey,
   }));
@@ -64,6 +65,10 @@ export const authLoginTwoFactor = async (c: CtxWithJson<typeof authLoginTwoFacto
     return c.json({ error: 'Two-factor challenge expired; sign in again.', code: 'two_factor_challenge_expired' }, 400);
   }
   const user = await repo.users.getById(challenge.userId ?? 0);
+  if (user?.enabled === false) {
+    await repo.authChallenges.delete(challengeToken);
+    return c.json({ error: 'This account has been disabled.' }, 403);
+  }
   const totp = user ? await repo.userTotp.get(user.id) : null;
   if (!user || !totp?.confirmedAt) {
     await repo.authChallenges.delete(challengeToken);

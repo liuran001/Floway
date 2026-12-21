@@ -319,6 +319,7 @@ const userSchema = z.object({
     z.null(),
   ], { error: `passwordHash must be null, start with ${PASSWORD_HASH_SCHEME}$, or be a supported legacy hash` }),
   isAdmin: z.boolean({ error: 'isAdmin must be a boolean' }),
+  enabled: z.boolean({ error: 'enabled must be a boolean' }).exactOptional(),
   deletedAt: nullableStringSchema('deletedAt'),
   createdAt: nonEmptyStringSchema('createdAt'),
   passwordChangeRequired: z.boolean({ error: 'passwordChangeRequired must be a boolean' }).exactOptional(),

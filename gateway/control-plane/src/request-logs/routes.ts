@@ -309,6 +309,7 @@ export const exportRequestLogs = async (c: CtxWithQuery<typeof requestLogsListQu
         before,
         limit: Math.min(EXPORT_BATCH_SIZE, EXPORT_MAX_ROWS - written),
         nowMs: resolved.nowMs,
+        includeUsageDetail: true,
       });
       if (page.records.length === 0) break;
       for (const row of page.records) {

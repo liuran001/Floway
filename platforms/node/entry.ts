@@ -70,7 +70,7 @@ process.once('exit', cleanupPluginCache);
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     cleanupPluginCache();
-    process.kill(process.pid, signal);
+    process.exit(signal === 'SIGINT' ? 130 : 143);
   });
 }
 initPluginServerLoader(createNodePluginServerLoader(pluginCacheDir));

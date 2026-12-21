@@ -177,7 +177,7 @@ export const createDataPlaneAuthMiddleware = (
 };
 
 const concatChunks = (chunks: readonly Uint8Array[], totalBytes: number): Uint8Array => {
-  if (totalBytes === 0) return new Uint8Array(0);
+  if (chunks.length === 0 || totalBytes === 0) return EMPTY_BYTES;
   if (chunks.length === 1) return chunks[0]!;
   const out = new Uint8Array(totalBytes);
   let offset = 0;
@@ -367,14 +367,14 @@ export const servePipelineHttp = async (
 
     if (dump !== null) {
       dump.failed(error);
-      const capturedBytes = allowedBytes ?? new Uint8Array(0);
+      const payloadBytes = allowedBytes?.byteLength ?? 0;
       submitDumpWrite(dump, {
         status: panicHead.status,
-        headers: panicHeaders,
-        rawCaptured: true,
+        headers: dump.capturePayloads ? panicHeaders : [],
+        rawCaptured: dump.capturePayloads,
         streamed: false,
-        bytes: capturedBytes,
-        payloadBytes: capturedBytes.byteLength,
+        bytes: dump.capturePayloads ? (allowedBytes ?? EMPTY_BYTES) : EMPTY_BYTES,
+        payloadBytes,
         streamError: null,
       }, () => host.drainBackground(), waitUntil);
     }
@@ -405,14 +405,14 @@ export const servePipelineHttp = async (
 
     const allowedBytes = allowsBody(status) ? serializeBufferedHttpResponseBody(body) : null;
     if (dump !== null) {
-      const capturedBytes = allowedBytes ?? new Uint8Array(0);
+      const payloadBytes = allowedBytes?.byteLength ?? 0;
       submitDumpWrite(dump, {
         status,
-        headers: wireLines,
-        rawCaptured: true,
+        headers: dump.capturePayloads ? wireLines : [],
+        rawCaptured: dump.capturePayloads,
         streamed: false,
-        bytes: capturedBytes,
-        payloadBytes: capturedBytes.byteLength,
+        bytes: dump.capturePayloads ? (allowedBytes ?? EMPTY_BYTES) : EMPTY_BYTES,
+        payloadBytes,
         streamError: null,
       }, () => host.drainBackground(), waitUntil);
     }
@@ -426,10 +426,10 @@ export const servePipelineHttp = async (
     if (dump !== null) {
       submitDumpWrite(dump, {
         status,
-        headers: wireLines,
-        rawCaptured: true,
+        headers: dump.capturePayloads ? wireLines : [],
+        rawCaptured: dump.capturePayloads,
         streamed: false,
-        bytes: new Uint8Array(0),
+        bytes: EMPTY_BYTES,
         payloadBytes: 0,
         streamError: null,
       }, () => host.drainBackground(), waitUntil);
@@ -438,7 +438,9 @@ export const servePipelineHttp = async (
   }
 
   const reader = host.open(body.stream);
-  const capturedChunks: Uint8Array[] = [];
+  const captureResponsePayloads = dump?.capturePayloads === true;
+  const capturedHeaders = captureResponsePayloads ? wireLines : [];
+  const capturedChunks: Uint8Array[] | null = captureResponsePayloads ? [] : null;
   let totalBytes = 0;
   let streamError: string | null = null;
   let tornDown = false;
@@ -452,12 +454,12 @@ export const servePipelineHttp = async (
     reader.discard();
     host.close();
     if (dump !== null) {
-      const bytes = concatChunks(capturedChunks, totalBytes);
-      capturedChunks.length = 0;
+      const bytes = capturedChunks !== null ? concatChunks(capturedChunks, totalBytes) : EMPTY_BYTES;
+      if (capturedChunks !== null) capturedChunks.length = 0;
       submitDumpWrite(dump, {
         status,
-        headers: wireLines,
-        rawCaptured: true,
+        headers: capturedHeaders,
+        rawCaptured: captureResponsePayloads,
         streamed: true,
         bytes,
         payloadBytes: totalBytes,
@@ -487,7 +489,7 @@ export const servePipelineHttp = async (
           const chunk = textEncoder.encode(serializeSseFrame(item.value));
           if (chunk.byteLength === 0) continue;
           if (dump !== null) {
-            if (dump.capturePayloads) {
+            if (capturedChunks !== null) {
               capturedChunks.push(chunk.slice());
             }
             totalBytes += chunk.byteLength;

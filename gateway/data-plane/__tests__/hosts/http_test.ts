@@ -474,6 +474,58 @@ describe('servePipelineHttp & DumpAccumulator', () => {
     expect(abortCaptured?.body.byteLength).toBe('part-1'.length);
     expect(await readDumpWriteBodyText(abortCaptured?.body)).toBe('part-1');
 
+    // Regression: when request_logs is enabled without payload capture (`dumpRetentionSeconds: null`),
+    // streaming responses must not allocate a zero-filled buffer equal to `totalBytes`.
+    const lightEnv = createTestPipelineEnv();
+    const lightBg: Promise<unknown>[] = [];
+    initBackgroundSchedulerResolver(_c => p => { lightBg.push(p); });
+    const writeCapturedSpy = vi.spyOn(DumpAccumulator.prototype, 'writeCaptured');
+    try {
+      const lightEntry = compile(compose({
+        name: 'test:stream-light-log',
+        spaces: [gatewaySpace],
+        request: INBOUND_HTTP_REQUEST,
+        response: INBOUND_HTTP_RESPONSE,
+        stages: [defineTerminal({
+          name: 'test:stream-light-log',
+          response: { 'inbound.http.response': required<InboundHttpResponseValue>() },
+          execute: async (_req, scope): Promise<InboundHttpResponse> => {
+            const stream = createStream(scope, () => (async function* () {
+              yield ok(sseRawFrame('chunk-one-'));
+              yield ok(sseRawFrame('chunk-two'));
+            })());
+            return {
+              'inbound.http.response': inboundHttpResponseValue(
+                { status: 200, headers: [['content-type', 'text/event-stream']] },
+                { kind: 'sse', stream },
+              ),
+            };
+          },
+        })],
+      }));
+      const lightApp = mountAuthedTestRoute(
+        c => servePipelineHttp(c, {
+          entry: lightEntry,
+          renderHostError: renderOpenAIHostError,
+        }),
+        makeTestApiKey({ dumpRetentionSeconds: null }),
+      );
+      const lightRes = await lightApp.request('http://localhost/v1/test', { method: 'POST', body: '{}' });
+      expect(lightRes.status).toBe(200);
+      expect(await lightRes.text()).toBe('chunk-one-chunk-two');
+      await Promise.allSettled(lightBg);
+
+      expect(lightEnv.dumpStubs.stored).toHaveLength(0);
+      expect(writeCapturedSpy).toHaveBeenCalledTimes(1);
+      const captureInput = writeCapturedSpy.mock.calls[0]![0];
+      expect(captureInput.bytes.byteLength).toBe(0);
+      expect(captureInput.headers).toEqual([]);
+      expect(captureInput.rawCaptured).toBe(false);
+      expect(captureInput.payloadBytes).toBe('chunk-one-chunk-two'.length);
+    } finally {
+      writeCapturedSpy.mockRestore();
+    }
+
     const env = createTestPipelineEnv();
     const bg: Promise<unknown>[] = [];
     initBackgroundSchedulerResolver(_c => p => { bg.push(p); });

@@ -42,11 +42,28 @@ class NodeSqlitePreparedStatement implements SqlPreparedStatement {
   }
 }
 
+const MAX_CACHED_STATEMENTS = 256;
+
 class NodeSqliteDatabase implements SqlDatabase {
+  private readonly stmtCache = new Map<string, StatementSync>();
+
   constructor(private readonly db: DatabaseSync) {}
 
   prepare(query: string): SqlPreparedStatement {
-    return new NodeSqlitePreparedStatement(this.db.prepare(query));
+    let stmt = this.stmtCache.get(query);
+    if (stmt !== undefined) {
+      // Refresh LRU recency.
+      this.stmtCache.delete(query);
+      this.stmtCache.set(query, stmt);
+    } else {
+      stmt = this.db.prepare(query);
+      if (this.stmtCache.size >= MAX_CACHED_STATEMENTS) {
+        const oldestKey = this.stmtCache.keys().next().value;
+        if (oldestKey !== undefined) this.stmtCache.delete(oldestKey);
+      }
+      this.stmtCache.set(query, stmt);
+    }
+    return new NodeSqlitePreparedStatement(stmt);
   }
 
   // Wraps the supplied statements in a single transaction so the batch is
@@ -81,6 +98,9 @@ class NodeSqliteDatabase implements SqlDatabase {
 
   exec(sql: string): Promise<unknown> {
     this.db.exec(sql);
+    // Migrations and DDL run through exec(); drop cached statements so schema
+    // changes never reuse stale compiled plans.
+    this.stmtCache.clear();
     return Promise.resolve(undefined);
   }
 }

@@ -52,11 +52,13 @@ COPY platforms/node ./platforms/node
 
 # Install only `@floway-dev/platform-node`'s production workspace closure so
 # the server image excludes `web/*` dependencies, `tools/`, and devDependencies
-# such as `wrangler -> miniflare -> sharp`.
+# such as `wrangler -> miniflare -> sharp`, then pre-bundle the Node entrypoint
+# so runtime executes plain `node` without keeping pnpm, tsx, or esbuild alive.
 # `--ignore-scripts` bypasses the root `prepare: husky` hook whose binary
 # lives in devDependencies; nothing else in the tree needs an install
 # script (sharp 0.33+ ships prebuilts through optional deps).
-RUN pnpm install --frozen-lockfile --prod --ignore-scripts --filter @floway-dev/platform-node...
+RUN pnpm install --frozen-lockfile --prod --ignore-scripts --filter @floway-dev/platform-node... && \
+    pnpm --filter @floway-dev/platform-node run build
 COPY --from=web-build /app/web/app/dist/client ./web/app/dist/client
 COPY --from=sdk-build /app/web/app/dist/client/api/plugins/sdk ./web/app/dist/client/api/plugins/sdk
 # The former nginx dashboard image exposed the repository license at /LICENSE.
@@ -68,19 +70,12 @@ ENV PORT=8788
 ENV HOST=0.0.0.0
 ENV FLOWAY_DB_PATH=/data/floway.db
 ENV FLOWAY_FILES_DIR=/data/files
-# `pnpm run` installs first when node_modules looks out of date, and the
-# `--prod` install above leaves devDependency-only workspace packages (such as
-# `@floway-dev/json-shared`) without the modules directory that check expects,
-# so every container start would install again. The image never installs at
-# runtime.
-# https://github.com/pnpm/pnpm.io/blob/c5a55df1900e40db69d377efa85826c23915f2a7/docs/settings/build.md#L413-L424
-# https://github.com/pnpm/pnpm.io/blob/c5a55df1900e40db69d377efa85826c23915f2a7/docs/configuring.md#L62-L64
-# https://github.com/pnpm/pnpm/blob/cff245c75d3edaa1f49a7bf036d6289e9848f7c9/pnpm/crates/package-manager/src/optimistic_repeat_install/freshness.rs#L280-L290
-ENV pnpm_config_verify_deps_before_run=false
+ENV FLOWAY_MIGRATIONS_DIR=/app/gateway/repo/migrations
+ENV FLOWAY_WEB_DIST_DIR=/app/web/app/dist/client
 
 RUN mkdir -p /data/files
 
 VOLUME ["/data"]
 EXPOSE 8788
 
-CMD ["pnpm", "--filter", "@floway-dev/platform-node", "run", "start:built"]
+CMD ["node", "/app/platforms/node/dist/entry.mjs"]

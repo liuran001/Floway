@@ -138,13 +138,15 @@ const deriveErrorSummary = (
 // Per-request telemetry & optional payload dump collector.
 // When `capturePayloads` is false, zero request/response bytes or SSE frames
 // are buffered — only lightweight scalar fields are retained for `request_logs`.
+const EMPTY_EXCHANGES: readonly DumpWriteExchange[] = Object.freeze([]);
+
 export class DumpAccumulator {
   readonly capturePayloads: boolean;
   readonly requestLogEnabled: boolean;
-  readonly exchanges: DumpWriteExchange[] = [];
+  private readonly mutableExchanges: DumpWriteExchange[] | null;
   private readonly httpCaptureSession: ReturnType<typeof createHttpCapture> | null;
   readonly httpCapture: HttpCapture | undefined;
-  private readonly events: DumpStreamEvent[] = [];
+  private events: DumpStreamEvent[] | null = null;
   private _sentPayloadBytes = 0;
   private requestedModelName: string | null = null;
   private model: string | null = null;
@@ -154,7 +156,7 @@ export class DumpAccumulator {
   private cacheReadTokens = 0;
   private cacheWriteTokens = 0;
   private cacheWrite1hTokens = 0;
-  private usageMetrics: RequestLogUsageMetric[] = [];
+  private usageMetrics: RequestLogUsageMetric[] | null = null;
   private pricingSelector: RequestLogUsageDetail['pricingSelector'];
   private serviceTier: string | null | undefined;
   private costNanodollars: number | null = null;
@@ -162,11 +164,11 @@ export class DumpAccumulator {
   private ttftMs: number | null = null;
   private tpotUs: number | null = null;
   private upstreamRequestId: string | null = null;
-  private readonly failoverAttempts: RequestLogFailoverAttempt[] = [];
+  private failoverAttempts: RequestLogFailoverAttempt[] | null = null;
   private errorMeta: DumpErrorMeta | null = null;
   private attemptUpstreamErrorId: string | null = null;
   private readonly preparedRequestBody: Promise<PreparedDumpRequestBody> | null;
-  private readonly upstreamEvents: DumpStreamEvent[] = [];
+  private upstreamEvents: DumpStreamEvent[] | null = null;
   private upstreamTargetApi: DumpTargetApi | null = null;
   private upstreamApiErrorEnvelope: { status: number; headers: Array<[string, string]>; body: Uint8Array | null } | null = null;
   private readonly requestLogConfig: DumpRequestLogConfig | null;
@@ -183,7 +185,8 @@ export class DumpAccumulator {
     this.requestLogEnabled = this.requestLogConfig?.enabled === true;
 
     if (this.capturePayloads) {
-      this.httpCaptureSession = createHttpCapture(this.exchanges);
+      this.mutableExchanges = [];
+      this.httpCaptureSession = createHttpCapture(this.mutableExchanges);
       this.httpCapture = this.httpCaptureSession.capture;
       this.preparedRequestBody = this.store().prepareRequestBody(requestBody);
       // Preparation starts eagerly and is awaited at terminal persistence. Mark
@@ -191,10 +194,15 @@ export class DumpAccumulator {
       // it as an unhandled promise before `writeCaptured()` records the dump failure.
       void this.preparedRequestBody.catch(() => {});
     } else {
+      this.mutableExchanges = null;
       this.httpCaptureSession = null;
       this.httpCapture = undefined;
       this.preparedRequestBody = null;
     }
+  }
+
+  get exchanges(): readonly DumpWriteExchange[] {
+    return this.mutableExchanges ?? EMPTY_EXCHANGES;
   }
 
   private repo(): DumpUpstreamLookup {
@@ -244,8 +252,9 @@ export class DumpAccumulator {
 
   markUpstreamAttemptError(upstreamId: string, status?: number | null, error?: string | null): void {
     this.attemptUpstreamErrorId = upstreamId;
-    if (this.failoverAttempts.length < 16) {
-      this.failoverAttempts.push({
+    const attempts = this.failoverAttempts ?? (this.failoverAttempts = []);
+    if (attempts.length < 16) {
+      attempts.push({
         upstreamId,
         ...(status !== undefined ? { status } : {}),
         ...(error !== undefined ? { error: error === null ? null : oneLineError(error) } : {}),
@@ -271,7 +280,7 @@ export class DumpAccumulator {
   // Records one protocol frame when payload capture is enabled.
   frame(frame: ProtocolFrame<unknown>): void {
     if (!this.capturePayloads) return;
-    this.events.push({ frame, ts: Date.now() - this.startedAt });
+    (this.events ?? (this.events = [])).push({ frame, ts: Date.now() - this.startedAt });
   }
 
   // --- pre-translation upstream hooks ---
@@ -282,7 +291,7 @@ export class DumpAccumulator {
 
   upstreamFrame(frame: ProtocolFrame<unknown>): void {
     if (!this.capturePayloads) return;
-    this.upstreamEvents.push({ frame, ts: Date.now() - this.startedAt });
+    (this.upstreamEvents ?? (this.upstreamEvents = [])).push({ frame, ts: Date.now() - this.startedAt });
   }
 
   upstreamApiError(error: { status: number; headers: ReadonlyArray<readonly [string, string]>; body: Uint8Array | null }): void {
@@ -326,7 +335,8 @@ export class DumpAccumulator {
   ): void {
     if (metrics.length === 0) return;
     const computed = computeUsageDetailCost(metrics);
-    this.usageMetrics.push(...computed.pricedMetrics);
+    const list = this.usageMetrics ?? (this.usageMetrics = []);
+    list.push(...computed.pricedMetrics);
     if (Object.keys(pricingSelector).length > 0) {
       this.pricingSelector = pricingSelector;
     }
@@ -338,7 +348,7 @@ export class DumpAccumulator {
         this.costUsd = computed.totalCostUsd;
         this.costNanodollars = computed.totalCostNanodollars;
       } else {
-        const summed = computeUsageDetailCost(this.usageMetrics);
+        const summed = computeUsageDetailCost(list);
         this.costUsd = summed.totalCostUsd;
         this.costNanodollars = summed.totalCostUsd === null ? null : decimalUsdToNanodollars(summed.totalCostUsd);
       }
@@ -378,7 +388,7 @@ export class DumpAccumulator {
 
     let dumpWritten = false;
     if (this.capturePayloads && this.preparedRequestBody !== null) {
-      const responseBody: StoredDumpResponseBody = this.events.length > 0
+      const responseBody: StoredDumpResponseBody = this.events !== null && this.events.length > 0
         ? { type: 'stream', events: this.events }
         : response.bytes.byteLength > 0 || response.streamError !== null
           ? { type: 'bytes', body: response.bytes }
@@ -407,7 +417,7 @@ export class DumpAccumulator {
 
       const record: DumpWriteRecord = {
         capture: {
-          exchanges: this.exchanges,
+          exchanges: this.mutableExchanges ?? [],
           ...(response.rawCaptured ? {
             response: {
               body: { byteLength: response.bytes.byteLength, open: () => bytesToStream(response.bytes) },
@@ -471,9 +481,10 @@ export class DumpAccumulator {
       ? args.resolvedUpstreamId
       : (this.upstreamId ?? this.exchanges.at(-1)?.upstreamId ?? null);
     const outcome = deriveOutcome(args.status, args.errorMeta, upstreamId, args.aborted);
-    const errorSummary = deriveErrorSummary(args.status, args.errorMeta, outcome, this.failoverAttempts);
+    const failoverAttempts = this.failoverAttempts ?? [];
+    const errorSummary = deriveErrorSummary(args.status, args.errorMeta, outcome, failoverAttempts);
 
-    const usageDetail: RequestLogUsageDetail | null = this.usageMetrics.length > 0
+    const usageDetail: RequestLogUsageDetail | null = this.usageMetrics !== null && this.usageMetrics.length > 0
       ? {
           ...(this.pricingSelector !== undefined ? { pricingSelector: this.pricingSelector } : {}),
           ...(this.serviceTier !== undefined ? { serviceTier: this.serviceTier } : {}),
@@ -485,7 +496,7 @@ export class DumpAccumulator {
       ...(config.clientIp !== null ? { clientIp: config.clientIp } : {}),
       runtimeLocation: config.runtimeLocation,
       ...(this.upstreamRequestId !== null ? { upstreamRequestId: this.upstreamRequestId } : {}),
-      ...(this.failoverAttempts.length > 0 ? { failoverAttempts: this.failoverAttempts } : {}),
+      ...(failoverAttempts.length > 0 ? { failoverAttempts } : {}),
       requestBytes: this.requestSnapshot.bodyByteLength,
       responseBytes: args.payloadBytes,
     };
@@ -547,7 +558,7 @@ export class DumpAccumulator {
           ?? this.exchanges.at(-1)
     )?.response ?? null;
 
-    if (this.upstreamEvents.length > 0) {
+    if (this.upstreamEvents !== null && this.upstreamEvents.length > 0) {
       return {
         status: winningResponse?.status ?? null,
         headers: winningResponse?.headers ?? [],

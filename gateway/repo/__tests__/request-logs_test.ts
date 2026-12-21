@@ -195,6 +195,25 @@ const runRequestLogSuite = (label: string, createRepo: () => Promise<Repo>) => {
     assertEquals(await repo.requestLogs.countBefore(now - 60_000), 1);
     assertEquals(await repo.requestLogs.deleteBeforeBatch(now - 60_000, 10), 1);
     assertEquals(await repo.requestLogs.countBefore(now - 60_000), 0);
+
+    // Detail lookup still returns usageDetail, while list() only includes it when requested.
+    const detail = await repo.requestLogs.getById('01J00000000000000000000003', now);
+    assertEquals(detail?.usageDetail?.metrics.length, 2);
+    const listWithoutDetail = await repo.requestLogs.list({
+      filter: { allowedUserIds: null },
+      limit: 10,
+      nowMs: now,
+    });
+    const listWithDetail = await repo.requestLogs.list({
+      filter: { allowedUserIds: null },
+      limit: 10,
+      nowMs: now,
+      includeUsageDetail: true,
+    });
+    if (label === 'SqlRepo') {
+      assertEquals(listWithoutDetail.records.find(r => r.id === '01J00000000000000000000003')?.usageDetail, null);
+    }
+    assertEquals(listWithDetail.records.find(r => r.id === '01J00000000000000000000003')?.usageDetail?.metrics.length, 2);
   });
 
   test(`${label}: siteSettings persists request log configuration defaults and updates`, async () => {

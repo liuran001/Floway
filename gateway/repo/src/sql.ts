@@ -1814,10 +1814,23 @@ interface SiteSettingsRow {
   request_log_user_export_enabled: number;
 }
 
+const SITE_SETTINGS_CACHE_TTL_MS = 5_000;
+
+const cloneSiteSettings = (settings: SiteSettings): SiteSettings => ({
+  siteName: settings.siteName,
+  requestLogs: { ...settings.requestLogs },
+});
+
 class SqlSiteSettingsRepo implements SiteSettingsRepo {
+  private cached: { expiresAt: number; value: SiteSettings } | null = null;
+
   constructor(private db: SqlDatabase) {}
 
   async get(): Promise<SiteSettings> {
+    const now = Date.now();
+    if (this.cached !== null && this.cached.expiresAt > now) {
+      return cloneSiteSettings(this.cached.value);
+    }
     const row = await this.db
       .prepare(
         `SELECT
@@ -1832,7 +1845,7 @@ class SqlSiteSettingsRepo implements SiteSettingsRepo {
       )
       .first<SiteSettingsRow>();
     if (!row) throw new Error('site_settings singleton row missing');
-    return {
+    const value: SiteSettings = {
       siteName: row.site_name,
       requestLogs: {
         enabled: row.request_log_enabled === 1,
@@ -1842,6 +1855,8 @@ class SqlSiteSettingsRepo implements SiteSettingsRepo {
         userExportEnabled: row.request_log_user_export_enabled === 1,
       },
     };
+    this.cached = { expiresAt: now + SITE_SETTINGS_CACHE_TTL_MS, value };
+    return cloneSiteSettings(value);
   }
 
   async save(settings: SiteSettings): Promise<void> {
@@ -1866,6 +1881,7 @@ class SqlSiteSettingsRepo implements SiteSettingsRepo {
         settings.requestLogs.userExportEnabled ? 1 : 0,
       )
       .run();
+    this.cached = { expiresAt: Date.now() + SITE_SETTINGS_CACHE_TTL_MS, value: cloneSiteSettings(settings) };
   }
 }
 

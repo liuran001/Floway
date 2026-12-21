@@ -7,6 +7,7 @@ docs/superpowers
 .superpowers
 web/app/dist/
 web/app/.react-router/
+platforms/node/dist/
 .tmp/run-local-demo/
 .tmp/test-health/
 *.tsbuildinfo

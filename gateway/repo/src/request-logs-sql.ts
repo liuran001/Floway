@@ -111,13 +111,13 @@ const hydrateRow = (row: RequestLogSqlRow): HydratedRequestLog => ({
   dumpAlive: row.dump_alive === 1,
 });
 
-const SELECT_HYDRATED = `
+const buildSelectHydrated = (includeUsageDetail: boolean): string => `
   SELECT
     r.id, r.started_at, r.created_at, r.user_id, r.key_id, r.upstream_id,
     r.method, r.path, r.operation, r.requested_model, r.model, r.target_api,
     r.is_stream, r.status, r.outcome, r.duration_ms, r.ttft_ms, r.tpot_us,
     r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.cache_write_1h_tokens,
-    r.cost_nanodollars, r.cost_usd, r.usage_detail_json, r.error_summary, r.admin_meta_json, r.has_dump,
+    r.cost_nanodollars, r.cost_usd, ${includeUsageDetail ? 'r.usage_detail_json' : 'NULL AS usage_detail_json'}, r.error_summary, r.admin_meta_json, r.has_dump,
     usr.username AS username,
     k.name AS key_name,
     k.deleted_at AS key_deleted_at,
@@ -138,6 +138,33 @@ const SELECT_HYDRATED = `
   LEFT JOIN api_keys k ON k.id = r.key_id
   LEFT JOIN upstreams u ON u.id = r.upstream_id
 `;
+
+const SELECT_LIST_HYDRATED = buildSelectHydrated(false);
+const SELECT_DETAIL_HYDRATED = buildSelectHydrated(true);
+
+const STATS_CACHE_TTL_MS = 30_000;
+const STATS_CACHE_MIN_ROWS = 50_000;
+const STATS_CACHE_MAX_ENTRIES = 64;
+const STATS_CACHE_BUCKET_MS = 30_000;
+
+const bucketTimestamp = (value: number | undefined): number | undefined =>
+  value === undefined ? undefined : Math.floor(value / STATS_CACHE_BUCKET_MS) * STATS_CACHE_BUCKET_MS;
+
+const statsCacheKeyFor = (filter: RequestLogFilter): string => JSON.stringify({
+  allowedUserIds: filter.allowedUserIds,
+  startMs: bucketTimestamp(filter.startMs),
+  endMs: bucketTimestamp(filter.endMs),
+  userId: filter.userId,
+  keyId: filter.keyId,
+  upstreamId: filter.upstreamId,
+  model: filter.model,
+  operation: filter.operation,
+  outcome: filter.outcome,
+  failuresOnly: filter.failuresOnly,
+  q: filter.q,
+  includeUpstreamInSearch: filter.includeUpstreamInSearch,
+  includeAdminMetaInSearch: filter.includeAdminMetaInSearch,
+});
 
 const buildFilterClauses = (
   filter: RequestLogFilter,
@@ -222,6 +249,8 @@ interface RequestLogStatsRangeRow {
 }
 
 export class SqlRequestLogsRepo implements RequestLogsRepo {
+  private readonly statsCache = new Map<string, { expiresAt: number; row: RequestLogStatsRangeRow }>();
+
   constructor(private readonly db: SqlDatabase) {}
 
   async insert(record: RequestLogRecord): Promise<void> {
@@ -295,9 +324,10 @@ export class SqlRequestLogsRepo implements RequestLogsRepo {
       ? Math.trunc(query.offset)
       : 0;
     const nowMs = query.nowMs ?? Date.now();
+    const selectClause = query.includeUsageDetail === true ? SELECT_DETAIL_HYDRATED : SELECT_LIST_HYDRATED;
     const sql = offset > 0
-      ? `${SELECT_HYDRATED} ${where} ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?`
-      : `${SELECT_HYDRATED} ${where} ORDER BY r.created_at DESC, r.id DESC LIMIT ?`;
+      ? `${selectClause} ${where} ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?`
+      : `${selectClause} ${where} ORDER BY r.created_at DESC, r.id DESC LIMIT ?`;
     const binds = offset > 0
       ? [nowMs, ...params, fetchLimit, offset]
       : [nowMs, ...params, fetchLimit];
@@ -318,7 +348,7 @@ export class SqlRequestLogsRepo implements RequestLogsRepo {
 
   async getById(id: string, nowMs = Date.now()): Promise<HydratedRequestLog | null> {
     const row = await this.db
-      .prepare(`${SELECT_HYDRATED} WHERE r.id = ?`)
+      .prepare(`${SELECT_DETAIL_HYDRATED} WHERE r.id = ?`)
       .bind(nowMs, id)
       .first<RequestLogSqlRow>();
     return row === null ? null : hydrateRow(row);
@@ -352,21 +382,27 @@ export class SqlRequestLogsRepo implements RequestLogsRepo {
     const rateParams: Array<string | number> = [...rateBuilt.params, nowMs - 60_000];
     const rateWhere = `WHERE ${rateConditions.join(' AND ')}`;
 
+    const cacheKey = statsCacheKeyFor(filter);
+    const cached = this.statsCache.get(cacheKey);
+    const cachedRangeRow = cached !== undefined && cached.expiresAt > nowMs ? cached.row : null;
+
     const [rangeRow, rateRow] = await Promise.all([
-      this.db
-        .prepare(
-          `SELECT
-             COUNT(*) AS total_requests,
-             COALESCE(SUM(CASE WHEN r.outcome != 'ok' THEN 1 ELSE 0 END), 0) AS error_requests,
-             COALESCE(SUM(r.input_tokens), 0) AS total_input_tokens,
-             COALESCE(SUM(r.output_tokens), 0) AS total_output_tokens,
-             COALESCE(SUM(r.cache_read_tokens), 0) AS total_cache_read_tokens,
-             COALESCE(SUM(r.cache_write_tokens + r.cache_write_1h_tokens), 0) AS total_cache_write_tokens,
-             COALESCE(SUM(COALESCE(r.cost_nanodollars, 0)), 0) AS total_cost_nanodollars
-           FROM request_logs r ${joins} ${rangeWhere}`,
-        )
-        .bind(...rangeBuilt.params)
-        .first<RequestLogStatsRangeRow>(),
+      cachedRangeRow !== null
+        ? Promise.resolve(cachedRangeRow)
+        : this.db
+            .prepare(
+              `SELECT
+                 COUNT(*) AS total_requests,
+                 COALESCE(SUM(CASE WHEN r.outcome != 'ok' THEN 1 ELSE 0 END), 0) AS error_requests,
+                 COALESCE(SUM(r.input_tokens), 0) AS total_input_tokens,
+                 COALESCE(SUM(r.output_tokens), 0) AS total_output_tokens,
+                 COALESCE(SUM(r.cache_read_tokens), 0) AS total_cache_read_tokens,
+                 COALESCE(SUM(r.cache_write_tokens + r.cache_write_1h_tokens), 0) AS total_cache_write_tokens,
+                 COALESCE(SUM(COALESCE(r.cost_nanodollars, 0)), 0) AS total_cost_nanodollars
+               FROM request_logs r ${joins} ${rangeWhere}`,
+            )
+            .bind(...rangeBuilt.params)
+            .first<RequestLogStatsRangeRow>(),
       this.db
         .prepare(
           `SELECT
@@ -377,6 +413,14 @@ export class SqlRequestLogsRepo implements RequestLogsRepo {
         .bind(...rateParams)
         .first<{ rpm: number; tpm: number }>(),
     ]);
+
+    if (cachedRangeRow === null && rangeRow !== null && Number(rangeRow.total_requests) >= STATS_CACHE_MIN_ROWS) {
+      if (this.statsCache.size >= STATS_CACHE_MAX_ENTRIES) {
+        const oldestKey = this.statsCache.keys().next().value;
+        if (oldestKey !== undefined) this.statsCache.delete(oldestKey);
+      }
+      this.statsCache.set(cacheKey, { expiresAt: nowMs + STATS_CACHE_TTL_MS, row: rangeRow });
+    }
 
     const totalCostNanodollars = Number(rangeRow?.total_cost_nanodollars ?? 0);
     return {
@@ -406,6 +450,7 @@ export class SqlRequestLogsRepo implements RequestLogsRepo {
       )
       .bind(cutoffMs, limit)
       .all<{ rowid: number }>();
+    if (deleted.results.length > 0) this.statsCache.clear();
     return deleted.results.length;
   }
 
@@ -419,5 +464,6 @@ export class SqlRequestLogsRepo implements RequestLogsRepo {
 
   async deleteAll(): Promise<void> {
     await this.db.prepare('DELETE FROM request_logs').run();
+    this.statsCache.clear();
   }
 }

@@ -7,6 +7,9 @@ import type { SqlDatabase } from '@floway-dev/platform';
 
 const DEFAULT_MIGRATIONS_DIR = fileURLToPath(migrationsDir);
 
+export const nodeMigrationsDir = (env: NodeJS.ProcessEnv = process.env): string =>
+  env.FLOWAY_MIGRATIONS_DIR ?? DEFAULT_MIGRATIONS_DIR;
+
 // Applies every pending migration, recording each one's name in a
 // `_migrations` table so reruns are no-ops. Each file's full contents go
 // through SqlDatabase.exec() rather than a hand-rolled statement split,
@@ -22,7 +25,7 @@ const DEFAULT_MIGRATIONS_DIR = fileURLToPath(migrationsDir);
 // We bracket each file with our own BEGIN/COMMIT so a mid-file failure rolls
 // the whole file back; without that bracket, the partial DDL from earlier
 // statements would persist after a later one threw.
-export const applyMigrations = async (db: SqlDatabase, dir: string = DEFAULT_MIGRATIONS_DIR): Promise<void> => {
+export const applyMigrations = async (db: SqlDatabase, dir: string = nodeMigrationsDir()): Promise<void> => {
   await db.exec('CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY)');
 
   const appliedRows = await db.prepare('SELECT name FROM _migrations').all<{ name: string }>();

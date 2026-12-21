@@ -49,3 +49,17 @@ test('concurrent batch calls do not interleave transactions', () => withTempDb(a
   const rows = await db.prepare('SELECT id FROM t ORDER BY id').all<{ id: number }>();
   assertEquals(rows.results, [{ id: 1 }, { id: 2 }]);
 }));
+
+test('reuses cached prepared statements and invalidates them after DDL exec', async () => {
+  const db = createNodeSqliteDatabase(':memory:');
+  await db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, label TEXT)');
+  for (let i = 1; i <= 5; i++) {
+    await db.prepare('INSERT INTO t (id, label) VALUES (?, ?)').bind(i, `v${i}`).run();
+  }
+  const before = await db.prepare('SELECT id, label FROM t WHERE id = ?').bind(3).first<{ id: number; label: string }>();
+  assertEquals(before, { id: 3, label: 'v3' });
+
+  await db.exec('ALTER TABLE t ADD COLUMN extra TEXT DEFAULT \'ok\'');
+  const after = await db.prepare('SELECT id, label, extra FROM t WHERE id = ?').bind(3).first<{ id: number; label: string; extra: string }>();
+  assertEquals(after, { id: 3, label: 'v3', extra: 'ok' });
+});

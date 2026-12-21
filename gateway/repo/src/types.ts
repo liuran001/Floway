@@ -499,6 +499,7 @@ export interface RequestLogQuery {
   offset?: number | undefined;
   limit: number;
   nowMs?: number | undefined;
+  includeUsageDetail?: boolean | undefined;
 }
 
 export interface RequestLogListPage {

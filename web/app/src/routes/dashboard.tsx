@@ -41,6 +41,26 @@ import {
   PAGE_ENTER_OFFSET_PX,
 } from '@floway-dev/web-winui';
 
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'floway.sidebar.collapsed';
+
+const readStoredSidebarCollapsed = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+};
+
+const writeStoredSidebarCollapsed = (collapsed: boolean): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, collapsed ? 'true' : 'false');
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
+};
+
 const subpageDepth = (pathname: string, rootPath: string): number => {
   const normalizedRoot = rootPath.replace(/\/+$/, '');
   const normalizedPath = pathname.replace(/\/+$/, '');
@@ -95,7 +115,15 @@ export default function Dashboard({}: Route.ComponentProps) {
 function DashboardShell({ user }: { user: AuthUser }) {
   const { t } = useTranslation();
   const [navigationOpen, setNavigationOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readStoredSidebarCollapsed);
   const [headerHost, setHeaderHost] = useState<HTMLDivElement | null>(null);
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed(current => {
+      const next = !current;
+      writeStoredSidebarCollapsed(next);
+      return next;
+    });
+  };
   const headerHostContext = useMemo<PageHeaderHost>(() => ({ host: headerHost }), [headerHost]);
   // The entrance is started on the element, not declared in the sheet;
   // ../winui/page-transition.css.ts says why. React state and a deliberate
@@ -178,9 +206,9 @@ function DashboardShell({ user }: { user: AuthUser }) {
         >
           {t('app.navigation.skip')}
         </a>
-        <div className="grid grid-cols-[clamp(240px,18vw,290px)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] h-[100dvh] min-h-0 max-[900px]:grid-cols-1 max-[900px]:grid-rows-[58px_minmax(0,1fr)]">
+        <div className={`grid ${sidebarCollapsed ? 'grid-cols-[64px_minmax(0,1fr)]' : 'grid-cols-[clamp(240px,18vw,290px)_minmax(0,1fr)]'} grid-rows-[minmax(0,1fr)] h-[100dvh] min-h-0 max-[900px]:grid-cols-1 max-[900px]:grid-rows-[58px_minmax(0,1fr)]`}>
           <div className="min-h-0 max-[900px]:hidden">
-            <Sidebar user={user} />
+            <Sidebar collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebarCollapsed} user={user} />
           </div>
           <header className="hidden max-[900px]:flex items-center gap-3 border-b border-b-solid border-fui-divider px-4">
             <Button

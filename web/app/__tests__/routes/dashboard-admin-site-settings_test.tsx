@@ -15,6 +15,14 @@ const renderPage = (siteName: string | null) => {
   const loaderData = {
     siteName,
     error: null,
+    requestLogSettings: {
+      enabled: true,
+      retention_days: null,
+      record_ip: true,
+      user_max_range_days: 90,
+      user_export_enabled: true,
+    },
+    requestLogSettingsError: null,
     globalClientSettings: {},
     clientSettingsError: null,
   };

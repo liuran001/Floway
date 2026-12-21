@@ -45,7 +45,7 @@ const recordExchange = (
   headers: ReadonlyArray<readonly [string, string]>,
   bodyText: string,
 ): void => {
-  const recorder = dump.httpCapture({
+  const recorder = dump.httpCapture!({
     upstreamId,
     url: `https://${upstreamId}.example.com/v1/responses`,
     method: 'POST',
@@ -208,7 +208,7 @@ test('DumpAccumulator awaits streaming httpCapture request bodies before persist
   let releaseSecondChunk!: () => void;
   const secondChunkGate = new Promise<void>(resolve => { releaseSecondChunk = resolve; });
   let step = 0;
-  const recorder = dump.httpCapture({
+  const recorder = dump.httpCapture!({
     upstreamId: 'up_stream',
     url: 'https://up.example.com/v1/chat',
     method: 'POST',
@@ -248,4 +248,139 @@ test('DumpAccumulator awaits streaming httpCapture request bodies before persist
   expect(stubs.stored).toHaveLength(1);
   const capturedBody = stubs.stored[0]!.record.capture?.exchanges[0]?.request.body;
   expect(textDecoder.decode(await readStreamBytes(capturedBody!.open()))).toBe('{"part":1,"part":2}');
+});
+
+test('DumpAccumulator records lightweight request_logs without payload capture when capturePayloads is false', async () => {
+  const stubs = installDumpStubs(initDumpStore, initDumpBroker);
+  const inserted: unknown[] = [];
+  const dump = new DumpAccumulator(
+    buildApiKey(),
+    makeSnapshot(),
+    new Uint8Array(0),
+    1_700_000_000_000,
+    {
+      repo: {
+        ...makeUpstreamLookup(),
+        requestLogs: {
+          insert: record => {
+            inserted.push(record);
+            return Promise.resolve();
+          },
+        },
+      },
+      dumpStore: stubs.store,
+      dumpBroker: stubs.broker,
+      capturePayloads: false,
+      requestLog: {
+        enabled: true,
+        userId: 7,
+        operation: 'chat',
+        runtimeLocation: 'LOCAL',
+        clientIp: '198.51.100.42',
+      },
+    },
+  );
+
+  expect(dump.httpCapture).toBeUndefined();
+  dump.requestedModel('sonnet-alias');
+  dump.success(
+    { model: 'claude-sonnet-4', upstream: 'up_1', pricing: null },
+    { input_tokens: '100', input_cache_read_tokens: '40', output_tokens: '60' },
+  );
+  dump.recordUsageDetail(
+    [
+      { metric: 'input_tokens', quantity: '100', unitPrice: '0.000003' },
+      { metric: 'output_tokens', quantity: '60', unitPrice: '0.000015' },
+    ],
+    {},
+  );
+  dump.setTtftMs(180);
+  dump.setTpotUs(12000);
+  dump.setUpstreamRequestId('req_up_xyz');
+
+  await dump.writeCaptured({
+    status: 200,
+    headers: [['content-type', 'text/event-stream']],
+    rawCaptured: true,
+    streamed: true,
+    bytes: new Uint8Array(0),
+    payloadBytes: 512,
+    streamError: null,
+  });
+
+  expect(stubs.stored).toHaveLength(0);
+  expect(inserted).toHaveLength(1);
+  expect(inserted[0]).toMatchObject({
+    userId: 7,
+    keyId: 'key_dump_acc_test',
+    upstreamId: 'up_1',
+    operation: 'chat',
+    requestedModel: 'sonnet-alias',
+    model: 'claude-sonnet-4',
+    isStream: true,
+    status: 200,
+    outcome: 'ok',
+    ttftMs: 180,
+    tpotUs: 12000,
+    inputTokens: 140,
+    outputTokens: 60,
+    cacheReadTokens: 40,
+    costUsd: '0.0012',
+    costNanodollars: 1_200_000,
+    hasDump: false,
+    adminMeta: {
+      clientIp: '198.51.100.42',
+      runtimeLocation: 'LOCAL',
+      upstreamRequestId: 'req_up_xyz',
+    },
+  });
+});
+
+test('DumpAccumulator shares the same ULID between dump_records and request_logs when both are enabled', async () => {
+  const stubs = installDumpStubs(initDumpStore, initDumpBroker);
+  const inserted: Array<{ id: string; hasDump: boolean }> = [];
+  const dump = new DumpAccumulator(
+    buildApiKey(),
+    makeSnapshot(),
+    textEncoder.encode('{}'),
+    Date.now(),
+    {
+      repo: {
+        ...makeUpstreamLookup(),
+        requestLogs: {
+          insert: record => {
+            inserted.push({ id: record.id, hasDump: record.hasDump });
+            return Promise.resolve();
+          },
+        },
+      },
+      dumpStore: stubs.store,
+      dumpBroker: stubs.broker,
+      capturePayloads: true,
+      requestLog: {
+        enabled: true,
+        userId: 1,
+        operation: 'chat',
+        runtimeLocation: 'LOCAL',
+        clientIp: null,
+      },
+    },
+  );
+
+  await dump.writeCaptured({
+    status: 200,
+    headers: [['content-type', 'application/json']],
+    rawCaptured: true,
+    streamed: false,
+    bytes: textEncoder.encode('{"ok":true}'),
+    payloadBytes: 11,
+    streamError: null,
+  });
+
+  expect(stubs.stored).toHaveLength(1);
+  expect(inserted).toHaveLength(1);
+  expect(inserted[0]).toEqual({
+    id: stubs.stored[0]!.record.meta.id,
+    hasDump: true,
+  });
 });

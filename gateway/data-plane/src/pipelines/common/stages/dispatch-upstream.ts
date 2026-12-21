@@ -165,6 +165,52 @@ const projectBranchRequest = <Op extends ProtocolOp>(
 // `upstreamRegistry` so gateway data-plane stays decoupled from concrete
 // `@floway-dev/upstream-*` packages. Callers inject their protocol error
 // builder so this branch carries zero protocol-specific error shapes.
+const UPSTREAM_REQUEST_ID_HEADERS = [
+  'x-request-id',
+  'request-id',
+  'anthropic-request-id',
+  'x-amzn-requestid',
+  'apim-request-id',
+] as const;
+
+const extractUpstreamRequestId = (headers: HttpHeaders | undefined): string | null => {
+  if (headers === undefined) return null;
+  for (const name of UPSTREAM_REQUEST_ID_HEADERS) {
+    for (const [key, value] of headers) {
+      if (key.toLowerCase() === name && typeof value === 'string' && value.trim().length > 0) {
+        return value.trim();
+      }
+    }
+  }
+  return null;
+};
+
+const recordAttemptOutcome = <Op extends ProtocolOp>(
+  dump: GatewayServices['dump'],
+  upstreamId: string,
+  res: OperationResponse<Op>,
+): void => {
+  if (dump === null) return;
+  if (res.response.ok) {
+    const reqId = extractUpstreamRequestId(res.response.value.head.headers);
+    if (reqId !== null) dump.setUpstreamRequestId(reqId);
+    return;
+  }
+  const error = res.response.error;
+  const head = error.kind === 'transport' ? error.head : error.kind === 'aborted' ? undefined : error.head;
+  const reqId = extractUpstreamRequestId(head?.headers);
+  if (reqId !== null) dump.setUpstreamRequestId(reqId);
+  const status = head?.status ?? null;
+  const reason = error.kind === 'transport'
+    ? (error.error instanceof Error ? error.error.message : String(error.error))
+    : error.kind === 'aborted'
+      ? 'Aborted'
+      : status !== null
+        ? `Upstream HTTP ${status}`
+        : error.kind;
+  dump.markUpstreamAttemptError(upstreamId, status, reason);
+};
+
 export const createDispatchUpstreamStage = <Op extends ProtocolOp>(
   op: Op,
   options: {
@@ -206,9 +252,7 @@ export const createDispatchUpstreamStage = <Op extends ProtocolOp>(
           op,
         });
         const res = await handler(req as UpstreamDispatchTestRequest<Op>, scope);
-        if (!res.response.ok) {
-          scope.services.dump?.markUpstreamAttemptError(req.upstream.id);
-        }
+        recordAttemptOutcome(scope.services.dump, req.upstream.id, res);
         return res;
       }
 
@@ -224,9 +268,7 @@ export const createDispatchUpstreamStage = <Op extends ProtocolOp>(
           op,
         });
         const res = await target(req);
-        if (!res.response.ok) {
-          scope.services.dump?.markUpstreamAttemptError(req.upstream.id);
-        }
+        recordAttemptOutcome(scope.services.dump, req.upstream.id, res);
         return res;
       }
 
@@ -255,8 +297,8 @@ export const createDispatchUpstreamStage = <Op extends ProtocolOp>(
           scope.cancel(call);
           throw error;
         }
+        recordAttemptOutcome(scope.services.dump, req.upstream.id, res);
         if (!res.response.ok) {
-          scope.services.dump?.markUpstreamAttemptError(req.upstream.id);
           scope.cancel(call);
           return res;
         }

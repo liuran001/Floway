@@ -13,6 +13,7 @@ import {
   type InboundHttpResponse,
 } from '../pipelines/common/index.ts';
 import { parseMultipartZeroCopy } from './multipart.ts';
+import type { RequestLogOperation } from '@floway-dev/gateway-contracts';
 import { DumpAccumulator } from '@floway-dev/gateway-dump';
 import {
   apiKeyFromContext,
@@ -21,6 +22,7 @@ import {
   clientSettingsFromContext,
   effectiveUpstreamIdsFromContext,
   gatewayRuntimeBindingsFromContext,
+  getClientIp,
   getRuntimeLocation,
   userFromContext,
   type AuthedContext,
@@ -186,6 +188,20 @@ const concatChunks = (chunks: readonly Uint8Array[], totalBytes: number): Uint8A
   return out;
 };
 
+const operationForPath = (path: string): RequestLogOperation => {
+  if (path.endsWith('/responses/compact')) return 'compact';
+  if (path.endsWith('/count_tokens') || path.endsWith(':countTokens')) return 'count_tokens';
+  if (path.includes('/chat/completions') || path.includes('/messages') || path.includes('/responses') || path.includes(':generateContent') || path.includes(':streamGenerateContent')) return 'chat';
+  if (path.endsWith('/completions')) return 'completions';
+  if (path.endsWith('/embeddings')) return 'embeddings';
+  if (path.includes('/images/')) return 'images';
+  if (path.includes('/audio/')) return 'audio';
+  if (path.endsWith('/rerank')) return 'rerank';
+  if (path.includes('/decisions') || path.includes('/system_one')) return 'decision';
+  if (path.endsWith('/search')) return 'search';
+  return 'unknown';
+};
+
 const submitDumpWrite = (
   dump: DumpAccumulator,
   snapshot: Parameters<DumpAccumulator['writeCaptured']>[0],
@@ -197,6 +213,23 @@ const submitDumpWrite = (
     await dump.writeCaptured(snapshot);
   })().catch(error => {
     console.error('[dump] archive write failed:', error);
+    throw error;
+  });
+  tracked.then(undefined, () => {});
+  waitUntil(tracked);
+};
+
+const submitRequestLogAbort = (
+  dump: DumpAccumulator,
+  drainHost: () => Promise<void>,
+  waitUntil: BackgroundScheduler,
+): void => {
+  if (!dump.requestLogEnabled) return;
+  const tracked = (async () => {
+    await drainHost();
+    await dump.writeAborted(499);
+  })().catch(error => {
+    console.error('[request-log] abort write failed:', error);
     throw error;
   });
   tracked.then(undefined, () => {});
@@ -247,24 +280,37 @@ export const servePipelineHttp = async (
   const bindings = gatewayRuntimeBindingsFromContext(c);
   const waitUntil = backgroundSchedulerFromContext(c);
   const runtimeLocation = getRuntimeLocation(c.req.raw);
+  const siteSettings = await bindings.repo.siteSettings.get();
+  const requestLogEnabled = siteSettings.requestLogs.enabled;
+  const capturePayloads = apiKey.dumpRetentionSeconds !== null;
 
-  const dump = apiKey.dumpRetentionSeconds === null
+  const dump = !capturePayloads && !requestLogEnabled
     ? null
     : new DumpAccumulator(
         apiKey,
         {
           method: c.req.method,
           path: c.req.path,
-          headers: webHeaderPairs(c.req.raw.headers),
+          headers: capturePayloads ? webHeaderPairs(c.req.raw.headers) : [],
           bodyByteLength: requestBody.bytes.byteLength,
           streamError: requestBody.streamError,
         },
-        requestBody.bytes,
+        capturePayloads ? requestBody.bytes : EMPTY_BYTES,
         startedAt,
         {
           repo: bindings.repo,
           dumpStore: bindings.dumpStore,
           dumpBroker: bindings.dumpBroker,
+          capturePayloads,
+          requestLog: requestLogEnabled
+            ? {
+                enabled: true,
+                userId: user.id,
+                operation: operationForPath(c.req.path),
+                runtimeLocation,
+                clientIp: siteSettings.requestLogs.recordIp ? getClientIp(c) : null,
+              }
+            : null,
         },
       );
 
@@ -299,6 +345,7 @@ export const servePipelineHttp = async (
     // Client disconnect before response headers: terminate cleanly without
     // synthesizing a panic response or archiving a panic dump.
     if (inboundSignal.aborted) {
+      if (dump !== null) submitRequestLogAbort(dump, () => host.drainBackground(), waitUntil);
       return new Response(null, { status: 499 });
     }
 
@@ -343,6 +390,7 @@ export const servePipelineHttp = async (
     // resources (including an unopened SSE stream) in abort-first order.
     host.cancel(call);
     host.close();
+    if (dump !== null) submitRequestLogAbort(dump, () => host.drainBackground(), waitUntil);
     return new Response(null, { status: 499 });
   }
 
@@ -439,7 +487,9 @@ export const servePipelineHttp = async (
           const chunk = textEncoder.encode(serializeSseFrame(item.value));
           if (chunk.byteLength === 0) continue;
           if (dump !== null) {
-            capturedChunks.push(chunk.slice());
+            if (dump.capturePayloads) {
+              capturedChunks.push(chunk.slice());
+            }
             totalBytes += chunk.byteLength;
           }
           controller.enqueue(chunk);

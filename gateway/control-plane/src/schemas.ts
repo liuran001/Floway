@@ -28,6 +28,9 @@ import {
   OPENAI_RESPONSES_RETENTION_MAX_SECONDS,
   OPENAI_RESPONSES_RETENTION_MIN_SECONDS,
   OPENAI_RESPONSES_RETENTION_STEP_SECONDS,
+  REQUEST_LOG_OPERATIONS,
+  REQUEST_LOG_OUTCOMES,
+  REQUEST_LOG_RETENTION_MAX_DAYS,
   RETENTION_MAX_SECONDS,
   STREAM_ITEM_SERIALIZATION_VALUES,
   SUPPORTED_LANGUAGES,
@@ -492,6 +495,50 @@ export const siteSettingsBody = z.object({
     .max(SITE_NAME_MAX_LENGTH, { error: `site_name must be at most ${SITE_NAME_MAX_LENGTH} characters` })
     .nullish()
     .transform(value => value == null || value.trim() === '' ? null : value.trim()),
+});
+
+export const requestLogSettingsBody = z.object({
+  enabled: z.boolean(),
+  retention_days: z.number().int().min(1).max(REQUEST_LOG_RETENTION_MAX_DAYS).nullable(),
+  record_ip: z.boolean(),
+  user_max_range_days: z.number().int().min(1).max(REQUEST_LOG_RETENTION_MAX_DAYS),
+  user_export_enabled: z.boolean(),
+});
+
+const optionalPositiveIntQuery = z.preprocess(
+  value => value === undefined || value === '' ? undefined : Number(value),
+  z.number().int().positive(),
+).exactOptional();
+
+const optionalNonNegativeIntQuery = z.preprocess(
+  value => value === undefined || value === '' ? undefined : Number(value),
+  z.number().int().nonnegative(),
+).exactOptional();
+
+export const requestLogsListQuery = z.object({
+  view: z.enum(['all', 'self']).exactOptional(),
+  start_ms: optionalNonNegativeIntQuery,
+  end_ms: optionalNonNegativeIntQuery,
+  user_id: optionalPositiveIntQuery,
+  key_id: z.string().min(1).exactOptional(),
+  upstream_id: z.string().min(1).exactOptional(),
+  model: z.string().trim().max(200).exactOptional(),
+  operation: z.enum(REQUEST_LOG_OPERATIONS).exactOptional(),
+  outcome: z.enum(REQUEST_LOG_OUTCOMES).exactOptional(),
+  failures: z.enum(['true', 'false']).exactOptional(),
+  q: z.string().trim().max(200).exactOptional(),
+  before: z.string().min(1).exactOptional(),
+  page: optionalPositiveIntQuery,
+  limit: z.preprocess(
+    value => value === undefined || value === '' ? undefined : Number(value),
+    z.number().int().positive().max(200),
+  ).exactOptional(),
+  include_facets: z.enum(['true', 'false']).exactOptional(),
+});
+
+export const requestLogsCleanupBody = z.object({
+  before_ms: z.number().int().positive(),
+  limit: z.number().int().positive().max(5000).exactOptional(),
 });
 
 // --- data transfer ---

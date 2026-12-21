@@ -23,6 +23,7 @@ export {
   sessionIdFromContext,
   userFromContext,
 } from './middleware/auth.ts';
+export { getClientIp } from './client-ip.ts';
 export { encodedJsonResponse, negotiateContentEncoding } from './encoded-json-response.ts';
 export { internalErrorResponse } from './middleware/internal-error-response.ts';
 export { getRuntimeInfo, getRuntimeLocation } from './runtime-info.ts';

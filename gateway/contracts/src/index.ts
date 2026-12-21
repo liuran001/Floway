@@ -141,6 +141,30 @@ export {
   RETENTION_MAX_SECONDS,
   SECONDS_PER_DAY,
 } from './retention.ts';
+export {
+  computeUsageDetailCost,
+  decimalUsdToNanodollars,
+  DEFAULT_REQUEST_LOG_SETTINGS,
+  nanodollarsToDecimalUsd,
+  REQUEST_LOG_OPERATIONS,
+  REQUEST_LOG_OUTCOMES,
+  REQUEST_LOG_RETENTION_MAX_DAYS,
+  REQUEST_LOG_USER_MAX_RANGE_DEFAULT_DAYS,
+  type RequestLogAdminMeta,
+  type RequestLogCleanupResponse,
+  type RequestLogDetail,
+  type RequestLogFailoverAttempt,
+  type RequestLogFilterFacets,
+  type RequestLogListItem,
+  type RequestLogListResponse,
+  type RequestLogOperation,
+  type RequestLogOutcome,
+  type RequestLogRecord,
+  type RequestLogSettings,
+  type RequestLogStats,
+  type RequestLogUsageDetail,
+  type RequestLogUsageMetric,
+} from './request-log-types.ts';
 export type { RuntimeInfo } from './runtime-info.ts';
 export {
   isSensitiveHeader,

@@ -398,7 +398,7 @@ describe('servePipelineHttp & DumpAccumulator', () => {
         { repo: env.repo, dumpStore: env.bindings.dumpStore, dumpBroker: env.bindings.dumpBroker },
       );
       if (translated) dump.setUpstreamTargetApi('openaiResponses');
-      const recorder = dump.httpCapture({
+      const recorder = dump.httpCapture!({
         upstreamId: 'up_1',
         url: 'https://upstream.test/v1/responses',
         method: 'POST',

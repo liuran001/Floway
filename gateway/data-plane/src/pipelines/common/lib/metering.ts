@@ -1,5 +1,6 @@
 import { persistPerformanceSample } from '../../../shared/metering/performance.ts';
 import {
+  pricingContextFromUsage,
   recordUsage,
   tokenUsageMeasurement,
 } from '../../../shared/metering/usage.ts';
@@ -10,6 +11,7 @@ import type {
 import { isAbortedOperationStreamError } from './errors.ts';
 import {
   mergeUsageQuantities,
+  usageMetrics,
   type PerformanceOperation,
   type PerformanceMetricsContext,
   type MeteredModelIdentity,
@@ -21,6 +23,7 @@ import {
   type StageScope,
   type Stream,
 } from '@floway-dev/pipeline';
+import { priceRequest } from '@floway-dev/pricing';
 import type {
   HttpResponseHead,
   OperationError,
@@ -134,6 +137,15 @@ export const emitUsageEntries = (
     const last = entries.at(-1)!;
     const merged = mergeUsageQuantities(entries.map(entry => entry.quantities));
     dump.success(last.identity, Object.keys(merged).length > 0 ? merged : null);
+    for (const entry of entries) {
+      const measurement = {
+        quantities: entry.quantities,
+        ...(entry.serviceTier !== undefined ? { serviceTier: entry.serviceTier } : {}),
+      };
+      const priced = priceRequest(entry.identity.pricing, pricingContextFromUsage(measurement));
+      const metrics = usageMetrics(entry.quantities, priced.rates);
+      dump.recordUsageDetail(metrics, priced.selector, entry.serviceTier);
+    }
   }
   const keyId = scope.services.auth.apiKey.id;
   scope.detach(async services => {
@@ -258,6 +270,10 @@ export const wrapMeteredStream = <TEvent>(
         const recordedTtftMs = ttftMs;
         const recordedFirstOutputTokenAt = firstOutputTokenAt;
         const outputTokens = sumOutputTokens(entries);
+        if (recordedFirstOutputTokenAt !== null && outputTokens >= 2) {
+          const tpotUs = Math.round(((finishedAt - recordedFirstOutputTokenAt) * 1_000) / (outputTokens - 1));
+          producer.services.dump?.setTpotUs(tpotUs);
+        }
         producer.detach(async services => {
           await persistPerformanceSample(services.gatewayRepo, {
             metrics,

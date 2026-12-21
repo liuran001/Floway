@@ -1,6 +1,9 @@
-// Per-request dump archive collector instantiated by HTTP and WebSocket hosts
-// when the API key has dump retention configured, exposing mid-flight hooks
-// for pipeline stages to record outcomes, frames, and upstream exchanges.
+// Per-request telemetry and dump archive collector instantiated by HTTP and
+// WebSocket hosts. Lightweight request metadata (`request_logs`) can be
+// collected with zero payload buffering (`capturePayloads: false`), while
+// full HTTP/SSE body archival (`dump_records` + FileStore) runs only when the
+// API key has dump retention configured (`capturePayloads: true`). Both share
+// the exact same ULID record id.
 
 import type { DumpBroker } from './broker.ts';
 import { createHttpCapture } from './http-capture.ts';
@@ -9,6 +12,8 @@ import type { DumpStore } from './store-contract.ts';
 import { bytesToStream, readStreamBytes } from './stream.ts';
 import { ulid } from './ulid.ts';
 import {
+  computeUsageDetailCost,
+  decimalUsdToNanodollars,
   outputTokenQuantity,
   sumInputTokenQuantities,
   type DumpErrorMeta,
@@ -18,19 +23,30 @@ import {
   type DumpUpstreamRef,
   type DumpWriteExchange,
   type DumpWriteRecord,
+  type MeteredModelIdentity,
   type PreparedDumpRequestBody,
+  type RequestLogAdminMeta,
+  type RequestLogFailoverAttempt,
+  type RequestLogOperation,
+  type RequestLogOutcome,
+  type RequestLogRecord,
+  type RequestLogUsageDetail,
+  type RequestLogUsageMetric,
   type StoredDumpResponseBody,
   type StoredDumpUpstreamResponse,
-  type MeteredModelIdentity,
+  type UsageMetricRecord,
   type UsageQuantities,
 } from '@floway-dev/gateway-contracts';
 import { getRepo } from '@floway-dev/gateway-repo';
-import { type ProtocolFrame } from '@floway-dev/protocols/common';
+import type { ProtocolFrame } from '@floway-dev/protocols/common';
 import type { HttpCapture } from '@floway-dev/upstream';
 
 export interface DumpUpstreamLookup {
   readonly upstreams: {
     getById(id: string): Promise<DumpUpstreamRef | null>;
+  };
+  readonly requestLogs?: {
+    insert(record: RequestLogRecord): Promise<void>;
   };
 }
 
@@ -54,10 +70,20 @@ interface DumpResponseCaptureInput {
   readonly streamError: string | null;
 }
 
+export interface DumpRequestLogConfig {
+  readonly enabled: boolean;
+  readonly userId: number;
+  readonly operation: RequestLogOperation;
+  readonly runtimeLocation: string;
+  readonly clientIp: string | null;
+}
+
 interface DumpAccumulatorBindings {
   readonly repo?: DumpUpstreamLookup;
   readonly dumpStore?: DumpStore;
   readonly dumpBroker?: DumpBroker;
+  readonly capturePayloads?: boolean;
+  readonly requestLog?: DumpRequestLogConfig | null;
 }
 
 const oneLineError = (err: unknown): string => {
@@ -72,29 +98,78 @@ const resolveUpstreamRef = async (repo: DumpUpstreamLookup, id: string | null): 
   return { id: upstream.id, name: upstream.name, kind: upstream.kind, hue: upstream.hue };
 };
 
-// Per-request dump archive collector. Translation target metadata and upstream
-// API error envelopes are stamped solely after failover selects a winning
-// candidate, and `ttftMs` is retained solely when the host archives a streamed
-// response (`streamed: true`).
+const numericMetric = (quantities: UsageQuantities, key: keyof UsageQuantities): number => {
+  const raw = quantities[key];
+  return raw === undefined ? 0 : Math.round(Number(raw));
+};
+
+const deriveOutcome = (
+  status: number | null,
+  errorMeta: DumpErrorMeta | null,
+  upstreamId: string | null,
+  aborted: boolean,
+): RequestLogOutcome => {
+  if (aborted) return 'aborted';
+  if (errorMeta?.kind === 'upstream') return 'upstream_error';
+  if (errorMeta?.kind === 'gateway') return 'gateway_error';
+  if (errorMeta?.kind === 'failed') return 'failed';
+  if (status !== null && status >= 400) {
+    return upstreamId !== null ? 'upstream_error' : 'gateway_error';
+  }
+  return 'ok';
+};
+
+const deriveErrorSummary = (
+  status: number | null,
+  errorMeta: DumpErrorMeta | null,
+  outcome: RequestLogOutcome,
+  failoverAttempts: readonly RequestLogFailoverAttempt[],
+): string | null => {
+  if (outcome === 'ok') return null;
+  if (outcome === 'aborted') return 'Client disconnected';
+  if (errorMeta?.kind === 'failed') return errorMeta.reason;
+  const lastAttemptError = failoverAttempts.at(-1)?.error;
+  if (lastAttemptError) return lastAttemptError;
+  if (outcome === 'upstream_error') return status !== null ? `Upstream returned HTTP ${status}` : 'Upstream error';
+  if (outcome === 'gateway_error') return status !== null ? `Gateway returned HTTP ${status}` : 'Gateway error';
+  return status !== null ? `HTTP ${status}` : 'Request failed';
+};
+
+// Per-request telemetry & optional payload dump collector.
+// When `capturePayloads` is false, zero request/response bytes or SSE frames
+// are buffered — only lightweight scalar fields are retained for `request_logs`.
 export class DumpAccumulator {
+  readonly capturePayloads: boolean;
+  readonly requestLogEnabled: boolean;
   readonly exchanges: DumpWriteExchange[] = [];
-  private readonly httpCaptureSession = createHttpCapture(this.exchanges);
-  readonly httpCapture: HttpCapture = this.httpCaptureSession.capture;
+  private readonly httpCaptureSession: ReturnType<typeof createHttpCapture> | null;
+  readonly httpCapture: HttpCapture | undefined;
   private readonly events: DumpStreamEvent[] = [];
   private _sentPayloadBytes = 0;
+  private requestedModelName: string | null = null;
   private model: string | null = null;
   private upstreamId: string | null = null;
   private inputTokens: number | null = null;
   private outputTokens: number | null = null;
+  private cacheReadTokens = 0;
+  private cacheWriteTokens = 0;
+  private cacheWrite1hTokens = 0;
+  private usageMetrics: RequestLogUsageMetric[] = [];
+  private pricingSelector: RequestLogUsageDetail['pricingSelector'];
+  private serviceTier: string | null | undefined;
+  private costNanodollars: number | null = null;
+  private costUsd: RequestLogRecord['costUsd'] = null;
   private ttftMs: number | null = null;
+  private tpotUs: number | null = null;
+  private upstreamRequestId: string | null = null;
+  private readonly failoverAttempts: RequestLogFailoverAttempt[] = [];
   private errorMeta: DumpErrorMeta | null = null;
   private attemptUpstreamErrorId: string | null = null;
-  private readonly preparedRequestBody: Promise<PreparedDumpRequestBody>;
-  // Pre-translation (target-protocol) view. Populated only on translated turns;
-  // stays empty on native turns.
+  private readonly preparedRequestBody: Promise<PreparedDumpRequestBody> | null;
   private readonly upstreamEvents: DumpStreamEvent[] = [];
   private upstreamTargetApi: DumpTargetApi | null = null;
   private upstreamApiErrorEnvelope: { status: number; headers: Array<[string, string]>; body: Uint8Array | null } | null = null;
+  private readonly requestLogConfig: DumpRequestLogConfig | null;
 
   constructor(
     private readonly apiKey: { readonly id: string },
@@ -103,11 +178,23 @@ export class DumpAccumulator {
     private readonly startedAt: number,
     private readonly bindings: DumpAccumulatorBindings = {},
   ) {
-    this.preparedRequestBody = this.store().prepareRequestBody(requestBody);
-    // Preparation starts eagerly and is awaited at terminal persistence. Mark
-    // a rejection handled immediately so a long upstream wait cannot surface
-    // it as an unhandled promise before `writeCaptured()` records the dump failure.
-    void this.preparedRequestBody.catch(() => {});
+    this.capturePayloads = bindings.capturePayloads ?? true;
+    this.requestLogConfig = bindings.requestLog ?? null;
+    this.requestLogEnabled = this.requestLogConfig?.enabled === true;
+
+    if (this.capturePayloads) {
+      this.httpCaptureSession = createHttpCapture(this.exchanges);
+      this.httpCapture = this.httpCaptureSession.capture;
+      this.preparedRequestBody = this.store().prepareRequestBody(requestBody);
+      // Preparation starts eagerly and is awaited at terminal persistence. Mark
+      // a rejection handled immediately so a long upstream wait cannot surface
+      // it as an unhandled promise before `writeCaptured()` records the dump failure.
+      void this.preparedRequestBody.catch(() => {});
+    } else {
+      this.httpCaptureSession = null;
+      this.httpCapture = undefined;
+      this.preparedRequestBody = null;
+    }
   }
 
   private repo(): DumpUpstreamLookup {
@@ -125,6 +212,7 @@ export class DumpAccumulator {
   // --- mid-flight hooks ---
 
   requestedModel(model: string): void {
+    this.requestedModelName ??= model;
     this.model = model;
   }
 
@@ -138,12 +226,31 @@ export class DumpAccumulator {
     }
   }
 
+  setTpotUs(us: number | null): void {
+    if (us !== null) {
+      this.tpotUs = us;
+    }
+  }
+
+  setUpstreamRequestId(id: string | null): void {
+    if (id !== null && id.length > 0) {
+      this.upstreamRequestId = id.slice(0, 128);
+    }
+  }
+
   beginFailoverAttempt(): void {
     this.attemptUpstreamErrorId = null;
   }
 
-  markUpstreamAttemptError(upstreamId: string): void {
+  markUpstreamAttemptError(upstreamId: string, status?: number | null, error?: string | null): void {
     this.attemptUpstreamErrorId = upstreamId;
+    if (this.failoverAttempts.length < 16) {
+      this.failoverAttempts.push({
+        upstreamId,
+        ...(status !== undefined ? { status } : {}),
+        ...(error !== undefined ? { error: error === null ? null : oneLineError(error) } : {}),
+      });
+    }
   }
 
   consumeFailoverAttemptUpstreamError(): string | null {
@@ -161,33 +268,25 @@ export class DumpAccumulator {
     this.errorMeta = { kind: 'failed', reason: typeof reason === 'string' ? reason : oneLineError(reason) };
   }
 
-  // Records one protocol frame. Stored as the canonical ProtocolFrame so
-  // neither serialization nor parsing happens on this path; the dashboard
-  // derives the SSE wire view on demand via the per-protocol
-  // frame-to-SSE encoder + reducer.
+  // Records one protocol frame when payload capture is enabled.
   frame(frame: ProtocolFrame<unknown>): void {
+    if (!this.capturePayloads) return;
     this.events.push({ frame, ts: Date.now() - this.startedAt });
   }
 
   // --- pre-translation upstream hooks ---
 
-  // Stamped when a translated attempt wins failover so `meta.targetApi` is set
-  // even when the upstream stream produces zero frames (e.g. immediate done).
   setUpstreamTargetApi(api: DumpTargetApi): void {
     this.upstreamTargetApi = api;
   }
 
-  // Records one ORIGINAL target-protocol frame, before Floway translates it
-  // into the source protocol. Same shape as `frame()` so the dashboard renders
-  // the upstream view with the same collected+events experience, dispatched
-  // by `meta.targetApi` instead of `meta.path`.
   upstreamFrame(frame: ProtocolFrame<unknown>): void {
+    if (!this.capturePayloads) return;
     this.upstreamEvents.push({ frame, ts: Date.now() - this.startedAt });
   }
 
-  // Captures the verbatim upstream api-error envelope (status/headers/body)
-  // BEFORE the optional `trip.error` rewrite.
   upstreamApiError(error: { status: number; headers: ReadonlyArray<readonly [string, string]>; body: Uint8Array | null }): void {
+    if (!this.capturePayloads) return;
     this.upstreamApiErrorEnvelope = {
       status: error.status,
       headers: error.headers.map(([name, value]) => [name, value]),
@@ -215,93 +314,220 @@ export class DumpAccumulator {
     if (output !== null) {
       this.outputTokens = (this.outputTokens ?? 0) + output;
     }
+    this.cacheReadTokens += numericMetric(quantities, 'input_cache_read_tokens');
+    this.cacheWriteTokens += numericMetric(quantities, 'input_cache_write_tokens');
+    this.cacheWrite1hTokens += numericMetric(quantities, 'input_cache_write_1h_tokens');
+  }
+
+  recordUsageDetail(
+    metrics: readonly UsageMetricRecord[],
+    pricingSelector: NonNullable<RequestLogUsageDetail['pricingSelector']>,
+    serviceTier?: string | null,
+  ): void {
+    if (metrics.length === 0) return;
+    const computed = computeUsageDetailCost(metrics);
+    this.usageMetrics.push(...computed.pricedMetrics);
+    if (Object.keys(pricingSelector).length > 0) {
+      this.pricingSelector = pricingSelector;
+    }
+    if (serviceTier !== undefined) {
+      this.serviceTier = serviceTier;
+    }
+    if (computed.totalCostUsd !== null) {
+      if (this.costUsd === null) {
+        this.costUsd = computed.totalCostUsd;
+        this.costNanodollars = computed.totalCostNanodollars;
+      } else {
+        const summed = computeUsageDetailCost(this.usageMetrics);
+        this.costUsd = summed.totalCostUsd;
+        this.costNanodollars = summed.totalCostUsd === null ? null : decimalUsdToNanodollars(summed.totalCostUsd);
+      }
+    }
   }
 
   // --- response-side: host persistence ---
 
-  // Persists a response whose bytes were already captured inside the host's
-  // single ReadableStream or WebSocket turn (no `response.body.tee()`).
-  async writeCaptured(response: DumpResponseCaptureInput): Promise<void> {
-    await this.httpCaptureSession.finalize();
-
-    // ULID-from-completedAt keeps ids increasing with row creation time; the
-    // random tail provides the deterministic tie-breaker for one millisecond.
+  async writeAborted(status = 499): Promise<void> {
+    if (!this.requestLogEnabled || this.requestLogConfig === null) return;
     const completedAt = Date.now();
     const recordId = ulid(completedAt);
-
-    // Prefer the accumulator's frame log so dumps reflect the gateway's
-    // frame sequence regardless of negotiated wire shape; passthrough
-    // endpoints with no frames fall back to captured bytes.
-    const responseBody: StoredDumpResponseBody = this.events.length > 0
-      ? { type: 'stream', events: this.events }
-      : response.bytes.byteLength > 0 || response.streamError !== null
-        ? { type: 'bytes', body: response.bytes }
-        : { type: 'none' };
-
-    const ttftMs = response.streamed === true ? this.ttftMs : null;
-
-    const resolvedUpstreamId = this.upstreamId ?? this.exchanges.at(-1)?.upstreamId ?? null;
-    const meta: DumpMetadata = {
-      id: recordId,
-      startedAt: this.startedAt,
+    await this.insertRequestLog({
+      recordId,
       completedAt,
-      method: this.requestSnapshot.method,
-      path: this.requestSnapshot.path,
-      status: response.status,
-      upstream: resolvedUpstreamId === null ? null : await resolveUpstreamRef(this.repo(), resolvedUpstreamId),
-      model: this.model,
-      inputTokens: this.inputTokens,
-      outputTokens: this.outputTokens,
-      requestBytes: this.requestSnapshot.bodyByteLength,
-      responseBytes: response.payloadBytes,
-      durationMs: completedAt - this.startedAt,
-      ttftMs,
-      // Precedence: an explicit error stamp from pipeline execution wins;
-      // otherwise a request-body read failure (operator-side payload didn't
-      // arrive intact) outranks a response-body read failure. Both stream-
-      // read failures surface as `kind: 'failed'`.
-      error: this.errorMeta
-        ?? (this.requestSnapshot.streamError !== null ? { kind: 'failed', reason: this.requestSnapshot.streamError } : null)
-        ?? (response.streamError !== null ? { kind: 'failed', reason: response.streamError } : null),
-      targetApi: this.upstreamTargetApi,
-    };
+      status,
+      streamed: false,
+      payloadBytes: 0,
+      errorMeta: null,
+      aborted: true,
+      hasDump: false,
+    });
+  }
 
-    const upstream = await this.buildTranslatedUpstreamView();
+  async writeCaptured(response: DumpResponseCaptureInput): Promise<void> {
+    if (this.httpCaptureSession !== null) {
+      await this.httpCaptureSession.finalize();
+    }
 
-    // Commit the row before publishing so subscribers fetching detail off the meta frame find it.
-    const record: DumpWriteRecord = {
-      capture: {
-        exchanges: this.exchanges,
-        ...(response.rawCaptured ? {
-          response: {
-            body: { byteLength: response.bytes.byteLength, open: () => bytesToStream(response.bytes) },
-            complete: response.streamError === null,
-            error: response.streamError,
-          },
-        } : {}),
-      },
-      meta,
-      request: {
+    const completedAt = Date.now();
+    const recordId = ulid(completedAt);
+    const ttftMs = response.streamed === true ? this.ttftMs : null;
+    const resolvedUpstreamId = this.upstreamId ?? this.exchanges.at(-1)?.upstreamId ?? null;
+    const effectiveError: DumpErrorMeta | null = this.errorMeta
+      ?? (this.requestSnapshot.streamError !== null ? { kind: 'failed', reason: this.requestSnapshot.streamError } : null)
+      ?? (response.streamError !== null ? { kind: 'failed', reason: response.streamError } : null);
+
+    let dumpWritten = false;
+    if (this.capturePayloads && this.preparedRequestBody !== null) {
+      const responseBody: StoredDumpResponseBody = this.events.length > 0
+        ? { type: 'stream', events: this.events }
+        : response.bytes.byteLength > 0 || response.streamError !== null
+          ? { type: 'bytes', body: response.bytes }
+          : { type: 'none' };
+
+      const meta: DumpMetadata = {
+        id: recordId,
+        startedAt: this.startedAt,
+        completedAt,
         method: this.requestSnapshot.method,
         path: this.requestSnapshot.path,
-        headers: this.requestSnapshot.headers.map(([k, v]) => [k, v]),
-        body: await this.preparedRequestBody,
-      },
-      response: {
         status: response.status,
-        headers: response.headers.map(([k, v]) => [k, v]),
-        body: responseBody,
-        ...(upstream !== undefined ? { upstream } : {}),
-      },
+        upstream: resolvedUpstreamId === null ? null : await resolveUpstreamRef(this.repo(), resolvedUpstreamId),
+        model: this.model,
+        inputTokens: this.inputTokens,
+        outputTokens: this.outputTokens,
+        requestBytes: this.requestSnapshot.bodyByteLength,
+        responseBytes: response.payloadBytes,
+        durationMs: completedAt - this.startedAt,
+        ttftMs,
+        error: effectiveError,
+        targetApi: this.upstreamTargetApi,
+      };
+
+      const upstream = await this.buildTranslatedUpstreamView();
+
+      const record: DumpWriteRecord = {
+        capture: {
+          exchanges: this.exchanges,
+          ...(response.rawCaptured ? {
+            response: {
+              body: { byteLength: response.bytes.byteLength, open: () => bytesToStream(response.bytes) },
+              complete: response.streamError === null,
+              error: response.streamError,
+            },
+          } : {}),
+        },
+        meta,
+        request: {
+          method: this.requestSnapshot.method,
+          path: this.requestSnapshot.path,
+          headers: this.requestSnapshot.headers.map(([k, v]) => [k, v]),
+          body: await this.preparedRequestBody,
+        },
+        response: {
+          status: response.status,
+          headers: response.headers.map(([k, v]) => [k, v]),
+          body: responseBody,
+          ...(upstream !== undefined ? { upstream } : {}),
+        },
+      };
+      await this.store().put(this.apiKey.id, record);
+      await this.broker().publish(this.apiKey.id, meta);
+      dumpWritten = true;
+    }
+
+    if (this.requestLogEnabled && this.requestLogConfig !== null) {
+      await this.insertRequestLog({
+        recordId,
+        completedAt,
+        status: response.status,
+        streamed: response.streamed === true,
+        payloadBytes: response.payloadBytes,
+        errorMeta: effectiveError,
+        aborted: false,
+        hasDump: dumpWritten,
+        resolvedUpstreamId,
+        ttftMs,
+      });
+    }
+  }
+
+  private async insertRequestLog(args: {
+    readonly recordId: string;
+    readonly completedAt: number;
+    readonly status: number | null;
+    readonly streamed: boolean;
+    readonly payloadBytes: number;
+    readonly errorMeta: DumpErrorMeta | null;
+    readonly aborted: boolean;
+    readonly hasDump: boolean;
+    readonly resolvedUpstreamId?: string | null;
+    readonly ttftMs?: number | null;
+  }): Promise<void> {
+    const config = this.requestLogConfig;
+    const requestLogsRepo = this.repo().requestLogs;
+    if (config === null || requestLogsRepo === undefined) return;
+
+    const upstreamId = args.resolvedUpstreamId !== undefined
+      ? args.resolvedUpstreamId
+      : (this.upstreamId ?? this.exchanges.at(-1)?.upstreamId ?? null);
+    const outcome = deriveOutcome(args.status, args.errorMeta, upstreamId, args.aborted);
+    const errorSummary = deriveErrorSummary(args.status, args.errorMeta, outcome, this.failoverAttempts);
+
+    const usageDetail: RequestLogUsageDetail | null = this.usageMetrics.length > 0
+      ? {
+          ...(this.pricingSelector !== undefined ? { pricingSelector: this.pricingSelector } : {}),
+          ...(this.serviceTier !== undefined ? { serviceTier: this.serviceTier } : {}),
+          metrics: this.usageMetrics,
+        }
+      : null;
+
+    const adminMeta: RequestLogAdminMeta = {
+      ...(config.clientIp !== null ? { clientIp: config.clientIp } : {}),
+      runtimeLocation: config.runtimeLocation,
+      ...(this.upstreamRequestId !== null ? { upstreamRequestId: this.upstreamRequestId } : {}),
+      ...(this.failoverAttempts.length > 0 ? { failoverAttempts: this.failoverAttempts } : {}),
+      requestBytes: this.requestSnapshot.bodyByteLength,
+      responseBytes: args.payloadBytes,
     };
-    await this.store().put(this.apiKey.id, record);
-    await this.broker().publish(this.apiKey.id, meta);
+
+    const record: RequestLogRecord = {
+      id: args.recordId,
+      startedAt: this.startedAt,
+      createdAt: args.completedAt,
+      userId: config.userId,
+      keyId: this.apiKey.id,
+      upstreamId,
+      method: this.requestSnapshot.method,
+      path: this.requestSnapshot.path,
+      operation: config.operation,
+      requestedModel: this.requestedModelName,
+      model: this.model,
+      targetApi: this.upstreamTargetApi,
+      isStream: args.streamed,
+      status: args.status,
+      outcome,
+      durationMs: Math.max(0, args.completedAt - this.startedAt),
+      ttftMs: args.ttftMs ?? null,
+      tpotUs: args.streamed ? this.tpotUs : null,
+      inputTokens: this.inputTokens ?? 0,
+      outputTokens: this.outputTokens ?? 0,
+      cacheReadTokens: this.cacheReadTokens,
+      cacheWriteTokens: this.cacheWriteTokens,
+      cacheWrite1hTokens: this.cacheWrite1hTokens,
+      costNanodollars: this.costNanodollars,
+      costUsd: this.costUsd,
+      usageDetail,
+      errorSummary,
+      adminMeta,
+      hasDump: args.hasDump,
+    };
+
+    await requestLogsRepo.insert(record);
   }
 
   // --- private: persist ---
 
   private async buildTranslatedUpstreamView(): Promise<StoredDumpUpstreamResponse | undefined> {
-    // Native turns omit `record.response.upstream` and keep `meta.targetApi` null.
     if (this.upstreamTargetApi === null) return undefined;
 
     if (this.upstreamApiErrorEnvelope !== null) {

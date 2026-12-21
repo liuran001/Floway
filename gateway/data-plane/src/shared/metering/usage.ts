@@ -182,7 +182,7 @@ export const tokenUsageMeasurement = (usage: TokenUsage | null): UsageMeasuremen
   };
 };
 
-const pricingContextFromUsage = (measurement: UsageMeasurement): PricingContext => {
+export const pricingContextFromUsage = (measurement: UsageMeasurement): PricingContext => {
   const inputTokens = sumInputTokenQuantities(measurement.quantities);
   return {
     ...(measurement.serviceTier !== undefined ? { serviceTier: measurement.serviceTier } : {}),

@@ -16,6 +16,7 @@ import {
   apiKeyFromContext,
   backgroundSchedulerFromContext,
   gatewayRuntimeBindingsFromContext,
+  getClientIp,
   getRuntimeLocation,
   resolveAuthenticatedApiKey,
   webSocketUpgradeResolver,
@@ -62,6 +63,8 @@ export const servePipelineWebSocket = async (
   const authenticatedRawKey = apiKeyFromContext(c).key;
   const bindings = gatewayRuntimeBindingsFromContext(c);
   const runtimeLocation = getRuntimeLocation(c.req.raw);
+  const upgradeClientIp = getClientIp(c);
+  let requestLogSettings = (await bindings.repo.siteSettings.get()).requestLogs;
   const rawUpgradeHeaders = webHeaderPairs(c.req.raw.headers);
   const inboundHeaders = stripFlowayAuthHeaders(headersFromWebHeaders(c.req.raw.headers));
   const upgradeUrl = c.req.url;
@@ -145,7 +148,11 @@ export const servePipelineWebSocket = async (
 
   const wsServices: GatewayWebSocketServices = {
     reauthenticate: async (): Promise<ReauthenticateResult> => {
-      const resolved = await resolveAuthenticatedApiKey(bindings.repo, authenticatedRawKey);
+      const [resolved, latestSiteSettings] = await Promise.all([
+        resolveAuthenticatedApiKey(bindings.repo, authenticatedRawKey),
+        bindings.repo.siteSettings.get(),
+      ]);
+      requestLogSettings = latestSiteSettings.requestLogs;
       if (!resolved.ok) return resolved;
       return {
         ok: true,
@@ -158,23 +165,35 @@ export const servePipelineWebSocket = async (
       };
     },
     createTurnServices: ({ auth, requestBytes, startedAt, gracefulInterrupt }) => {
-      const dump = auth.apiKey.dumpRetentionSeconds === null
+      const capturePayloads = auth.apiKey.dumpRetentionSeconds !== null;
+      const requestLogEnabled = requestLogSettings.enabled;
+      const dump = !capturePayloads && !requestLogEnabled
         ? null
         : new DumpAccumulator(
             auth.apiKey,
             {
               method: 'WS',
               path: upgradePath,
-              headers: rawUpgradeHeaders,
+              headers: capturePayloads ? rawUpgradeHeaders : [],
               bodyByteLength: requestBytes.byteLength,
               streamError: null,
             },
-            requestBytes,
+            capturePayloads ? requestBytes : new Uint8Array(0),
             startedAt,
             {
               repo: bindings.repo,
               dumpStore: bindings.dumpStore,
               dumpBroker: bindings.dumpBroker,
+              capturePayloads,
+              requestLog: requestLogEnabled
+                ? {
+                    enabled: true,
+                    userId: auth.user.id,
+                    operation: 'chat',
+                    runtimeLocation,
+                    clientIp: requestLogSettings.recordIp ? upgradeClientIp : null,
+                  }
+                : null,
             },
           );
       return createGatewayServices({

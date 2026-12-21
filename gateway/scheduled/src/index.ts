@@ -1,5 +1,6 @@
 import { sweepExpirations } from './expiration-sweeps.ts';
 import { scheduleModelsCacheRefreshes } from './models-refresh.ts';
+import { sweepExpiredRequestLogs } from './request-logs.ts';
 import { collectSpilledFiles } from './spilled-files.ts';
 import { sweepUpstreamResponsesState } from './upstream-responses-state.ts';
 import { runUpstreamScheduledTasks } from './upstreams.ts';
@@ -76,6 +77,8 @@ export const runScheduledMaintenance = async (
     };
     try {
       await runSweep('expirations.sweep', () => sweepExpirations(nowMs));
+      await heartbeat.assertOwned();
+      await runSweep('requestLogs.sweep', () => sweepExpiredRequestLogs(nowMs));
       await heartbeat.assertOwned();
       await runSweep('upstreamResponsesState.sweep', () => sweepUpstreamResponsesState(nowMs));
       await heartbeat.assertOwned();

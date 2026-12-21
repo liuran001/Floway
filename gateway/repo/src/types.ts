@@ -7,6 +7,7 @@ import type {
   AnnouncedMetadata,
   ClientSettingsOverrides,
   ClientSettingsOverrideScope,
+  DumpUpstreamRef,
   PerformanceDimensions,
   PerformanceGroupBy,
   PerformanceOverviewFilters,
@@ -15,6 +16,11 @@ import type {
   PerformanceQuerySlice,
   PerformanceSample,
   PerformanceMetricsRecord,
+  RequestLogOperation,
+  RequestLogOutcome,
+  RequestLogRecord,
+  RequestLogSettings,
+  RequestLogStats,
   UpstreamMetricRecord,
   UsageOverviewFilters,
   UsageOverviewResult,
@@ -454,11 +460,61 @@ export interface SiteSettings {
   // null = this deployment has not chosen a name; the dashboard renders its
   // built-in default and keeps tracking it across releases.
   siteName: string | null;
+  requestLogs: RequestLogSettings;
 }
 
 export interface SiteSettingsRepo {
   get(): Promise<SiteSettings>;
   save(settings: SiteSettings): Promise<void>;
+}
+
+export interface HydratedRequestLog extends RequestLogRecord {
+  username: string | null;
+  keyName: string | null;
+  keyDeleted: boolean;
+  upstream: DumpUpstreamRef | null;
+  dumpAlive: boolean;
+}
+
+export interface RequestLogFilter {
+  // null = unrestricted (admin site-wide view); otherwise restrict to these user IDs.
+  allowedUserIds: readonly number[] | null;
+  startMs?: number | undefined;
+  endMs?: number | undefined;
+  userId?: number | undefined;
+  keyId?: string | undefined;
+  upstreamId?: string | undefined;
+  model?: string | undefined;
+  operation?: RequestLogOperation | undefined;
+  outcome?: RequestLogOutcome | undefined;
+  failuresOnly?: boolean | undefined;
+  q?: string | undefined;
+  includeUpstreamInSearch?: boolean | undefined;
+  includeAdminMetaInSearch?: boolean | undefined;
+}
+
+export interface RequestLogQuery {
+  filter: RequestLogFilter;
+  before?: string | undefined;
+  offset?: number | undefined;
+  limit: number;
+  nowMs?: number | undefined;
+}
+
+export interface RequestLogListPage {
+  records: HydratedRequestLog[];
+  hasMore: boolean;
+  nextBefore: string | null;
+}
+
+export interface RequestLogsRepo {
+  insert(record: RequestLogRecord): Promise<void>;
+  list(query: RequestLogQuery): Promise<RequestLogListPage>;
+  getById(id: string, nowMs?: number): Promise<HydratedRequestLog | null>;
+  stats(filter: RequestLogFilter, nowMs?: number): Promise<RequestLogStats>;
+  deleteBeforeBatch(cutoffMs: number, limit: number): Promise<number>;
+  countBefore(cutoffMs: number): Promise<number>;
+  deleteAll(): Promise<void>;
 }
 
 export interface ClientSettingsRecord {
@@ -881,6 +937,7 @@ export interface Repo {
   usage: UsageRepo;
   webSearchUsage: WebSearchUsageRepo;
   performance: PerformanceRepo;
+  requestLogs: RequestLogsRepo;
   siteSettings: SiteSettingsRepo;
   clientSettings: ClientSettingsRepo;
   webSearchConfig: WebSearchConfigRepo;

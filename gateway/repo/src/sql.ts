@@ -7,6 +7,7 @@ import { querySqlUsageOverview } from './monitoring/usage-overview-sql.ts';
 import { SqlOpenAIResponsesItemsRepo, SqlOpenAIResponsesSnapshotsRepo } from './openai-responses/state-sql.ts';
 import { SqlUpstreamResponsesStateRepo } from './openai-responses/upstream-state-sql.ts';
 import { SqlPluginsRepo } from './plugins-sql.ts';
+import { SqlRequestLogsRepo } from './request-logs-sql.ts';
 import { SqlScheduledMaintenanceRepo } from './scheduled-maintenance-sql.ts';
 import { parseServerSecret } from './server-secret.ts';
 import { generateSessionToken } from './session-tokens.ts';
@@ -38,6 +39,7 @@ import type {
   ProxyRecord,
   ProxyRepo,
   Repo,
+  RequestLogsRepo,
   OpenAIResponsesItemsRepo,
   OpenAIResponsesSnapshotsRepo,
   OAuthIdentitiesRepo,
@@ -1803,23 +1805,66 @@ class SqlUserPreferencesRepo implements UserPreferencesRepo {
   }
 }
 
+interface SiteSettingsRow {
+  site_name: string | null;
+  request_log_enabled: number;
+  request_log_retention_days: number | null;
+  request_log_record_ip: number;
+  request_log_user_max_range_days: number;
+  request_log_user_export_enabled: number;
+}
+
 class SqlSiteSettingsRepo implements SiteSettingsRepo {
   constructor(private db: SqlDatabase) {}
 
   async get(): Promise<SiteSettings> {
     const row = await this.db
-      .prepare('SELECT site_name FROM site_settings WHERE id = 1')
-      .first<{ site_name: string | null }>();
+      .prepare(
+        `SELECT
+           site_name,
+           request_log_enabled,
+           request_log_retention_days,
+           request_log_record_ip,
+           request_log_user_max_range_days,
+           request_log_user_export_enabled
+         FROM site_settings
+         WHERE id = 1`,
+      )
+      .first<SiteSettingsRow>();
     if (!row) throw new Error('site_settings singleton row missing');
-    return { siteName: row.site_name };
+    return {
+      siteName: row.site_name,
+      requestLogs: {
+        enabled: row.request_log_enabled === 1,
+        retentionDays: row.request_log_retention_days,
+        recordIp: row.request_log_record_ip === 1,
+        userMaxRangeDays: row.request_log_user_max_range_days,
+        userExportEnabled: row.request_log_user_export_enabled === 1,
+      },
+    };
   }
 
   async save(settings: SiteSettings): Promise<void> {
     await this.db
-      .prepare(`UPDATE site_settings
-         SET site_name = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-         WHERE id = 1`)
-      .bind(settings.siteName)
+      .prepare(
+        `UPDATE site_settings
+         SET site_name = ?,
+             request_log_enabled = ?,
+             request_log_retention_days = ?,
+             request_log_record_ip = ?,
+             request_log_user_max_range_days = ?,
+             request_log_user_export_enabled = ?,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = 1`,
+      )
+      .bind(
+        settings.siteName,
+        settings.requestLogs.enabled ? 1 : 0,
+        settings.requestLogs.retentionDays,
+        settings.requestLogs.recordIp ? 1 : 0,
+        settings.requestLogs.userMaxRangeDays,
+        settings.requestLogs.userExportEnabled ? 1 : 0,
+      )
       .run();
   }
 }
@@ -2466,6 +2511,7 @@ export class SqlRepo implements Repo {
   usage: UsageRepo;
   webSearchUsage: WebSearchUsageRepo;
   performance: PerformanceRepo;
+  requestLogs: RequestLogsRepo;
   siteSettings: SiteSettingsRepo;
   clientSettings: ClientSettingsRepo;
   webSearchConfig: WebSearchConfigRepo;
@@ -2539,6 +2585,7 @@ export class SqlRepo implements Repo {
     this.usage = new SqlUsageRepo(db);
     this.webSearchUsage = new SqlWebSearchUsageRepo(db);
     this.performance = new SqlPerformanceRepo(db);
+    this.requestLogs = new SqlRequestLogsRepo(db);
     this.siteSettings = new SqlSiteSettingsRepo(db);
     this.clientSettings = new SqlClientSettingsRepo(db);
     this.webSearchConfig = new SqlWebSearchConfigRepo(db);

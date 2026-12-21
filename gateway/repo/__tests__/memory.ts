@@ -34,6 +34,7 @@ import type {
   Group,
   GroupWithMembers,
   GroupsRepo,
+  HydratedRequestLog,
   ModelsRefreshFailureInput,
   ModelsRefreshSuccessInput,
   ModelAliasesRepo,
@@ -52,6 +53,10 @@ import type {
   ProxyRecord,
   ProxyRepo,
   Repo,
+  RequestLogFilter,
+  RequestLogListPage,
+  RequestLogQuery,
+  RequestLogsRepo,
   ResolvedUpstreamModelMatch,
   OpenAIResponsesItemsRepo,
   OpenAIResponsesSnapshotsRepo,
@@ -124,7 +129,9 @@ import {
   type ClientSettingsOverrides,
   type ClientSettingsOverrideScope,
   compareApiKeysByName,
+  DEFAULT_REQUEST_LOG_SETTINGS,
   defaultUserPreferences,
+  nanodollarsToDecimalUsd,
   normalizeClientSettingsOverrides,
   parseClientSettingsOverrides,
   parseUserPreferences,
@@ -134,6 +141,8 @@ import {
   type PerformanceOverviewResult,
   type PerformanceSample,
   type PerformanceMetricsRecord,
+  type RequestLogRecord,
+  type RequestLogStats,
   resolveClientSettings,
   tokenUsageUnattributedUserId,
   usageMetricRows,
@@ -1402,14 +1411,187 @@ class MemoryPerformanceRepo implements PerformanceRepo {
 }
 
 class MemorySiteSettingsRepo implements SiteSettingsRepo {
-  private settings: SiteSettings = { siteName: null };
+  private settings: SiteSettings = {
+    siteName: null,
+    requestLogs: { ...DEFAULT_REQUEST_LOG_SETTINGS },
+  };
 
   get(): Promise<SiteSettings> {
-    return Promise.resolve({ ...this.settings });
+    return Promise.resolve({
+      siteName: this.settings.siteName,
+      requestLogs: { ...this.settings.requestLogs },
+    });
   }
 
   save(settings: SiteSettings): Promise<void> {
-    this.settings = { ...settings };
+    this.settings = {
+      siteName: settings.siteName,
+      requestLogs: { ...settings.requestLogs },
+    };
+    return Promise.resolve();
+  }
+}
+
+class MemoryRequestLogsRepo implements RequestLogsRepo {
+  private rows: RequestLogRecord[] = [];
+
+  constructor(
+    private readonly users: UsersRepo,
+    private readonly apiKeys: ApiKeyRepo,
+    private readonly upstreams: UpstreamRepo,
+  ) {}
+
+  insert(record: RequestLogRecord): Promise<void> {
+    this.rows.push(structuredClone(record));
+    return Promise.resolve();
+  }
+
+  private async hydrate(record: RequestLogRecord, nowMs: number): Promise<HydratedRequestLog> {
+    const [user, key, upstream] = await Promise.all([
+      this.users.getById(record.userId),
+      this.apiKeys.getById(record.keyId),
+      record.upstreamId === null ? Promise.resolve(null) : this.upstreams.getById(record.upstreamId),
+    ]);
+    const dumpAlive = record.hasDump
+      && key?.deletedAt === null
+      && key.dumpRetentionSeconds !== null
+      && record.createdAt >= nowMs - key.dumpRetentionSeconds * 1000;
+    return {
+      ...structuredClone(record),
+      username: user?.username ?? null,
+      keyName: key?.name ?? null,
+      keyDeleted: key?.deletedAt !== null,
+      upstream: upstream === null ? null : { id: upstream.id, name: upstream.name, kind: upstream.kind, hue: upstream.hue },
+      dumpAlive,
+    };
+  }
+
+  private matchesFilter(row: HydratedRequestLog, filter: RequestLogFilter, includeTimeRange: boolean): boolean {
+    if (filter.allowedUserIds !== null && !filter.allowedUserIds.includes(row.userId)) return false;
+    if (includeTimeRange) {
+      if (filter.startMs !== undefined && row.createdAt < filter.startMs) return false;
+      if (filter.endMs !== undefined && row.createdAt > filter.endMs) return false;
+    }
+    if (filter.userId !== undefined && row.userId !== filter.userId) return false;
+    if (filter.keyId !== undefined && row.keyId !== filter.keyId) return false;
+    if (filter.upstreamId !== undefined && row.upstreamId !== filter.upstreamId) return false;
+    if (filter.model !== undefined && filter.model.length > 0) {
+      const hay = `${row.model ?? ''} ${row.requestedModel ?? ''}`.toLowerCase();
+      if (!hay.includes(filter.model.toLowerCase())) return false;
+    }
+    if (filter.operation !== undefined && row.operation !== filter.operation) return false;
+    if (filter.outcome !== undefined && row.outcome !== filter.outcome) return false;
+    if (filter.failuresOnly && row.outcome === 'ok') return false;
+    if (filter.q !== undefined && filter.q.length > 0) {
+      const parts = [
+        row.id,
+        row.path,
+        row.model ?? '',
+        row.requestedModel ?? '',
+        row.errorSummary ?? '',
+        row.keyName ?? '',
+        row.username ?? '',
+        row.status === null ? '' : String(row.status),
+      ];
+      if (filter.includeUpstreamInSearch) parts.push(row.upstream?.name ?? '');
+      if (filter.includeAdminMetaInSearch) {
+        parts.push(row.adminMeta?.clientIp ?? '', row.adminMeta?.upstreamRequestId ?? '');
+      }
+      if (!parts.join(' ').toLowerCase().includes(filter.q.toLowerCase())) return false;
+    }
+    return true;
+  }
+
+  async list(query: RequestLogQuery): Promise<RequestLogListPage> {
+    const nowMs = query.nowMs ?? Date.now();
+    let cursorTs: number | null = null;
+    if (query.before !== undefined) {
+      const target = this.rows.find(row => row.id === query.before);
+      if (target === undefined) return { records: [], hasMore: false, nextBefore: null };
+      cursorTs = target.createdAt;
+    }
+    const hydrated = await Promise.all(this.rows.map(row => this.hydrate(row, nowMs)));
+    const filtered = hydrated
+      .filter(row => this.matchesFilter(row, query.filter, true))
+      .filter(row => {
+        if (cursorTs === null || query.before === undefined) return true;
+        return row.createdAt < cursorTs || (row.createdAt === cursorTs && row.id < query.before);
+      })
+      .sort((a, b) => (b.createdAt !== a.createdAt ? b.createdAt - a.createdAt : b.id.localeCompare(a.id)));
+    const offset = query.before === undefined && query.offset !== undefined && query.offset > 0
+      ? Math.trunc(query.offset)
+      : 0;
+    const sliced = offset > 0 ? filtered.slice(offset) : filtered;
+    const hasMore = sliced.length > query.limit;
+    const records = hasMore ? sliced.slice(0, query.limit) : sliced;
+    return {
+      records,
+      hasMore,
+      nextBefore: hasMore ? records.at(-1)?.id ?? null : null,
+    };
+  }
+
+  async getById(id: string, nowMs = Date.now()): Promise<HydratedRequestLog | null> {
+    const row = this.rows.find(entry => entry.id === id);
+    return row === undefined ? null : await this.hydrate(row, nowMs);
+  }
+
+  async stats(filter: RequestLogFilter, nowMs = Date.now()): Promise<RequestLogStats> {
+    const hydrated = await Promise.all(this.rows.map(row => this.hydrate(row, nowMs)));
+    let totalRequests = 0;
+    let errorRequests = 0;
+    let totalInputTokens = 0;
+    let totalOutputTokens = 0;
+    let totalCacheReadTokens = 0;
+    let totalCacheWriteTokens = 0;
+    let totalCostNanodollars = 0;
+    let rpm = 0;
+    let tpm = 0;
+    for (const row of hydrated) {
+      if (this.matchesFilter(row, filter, true)) {
+        totalRequests += 1;
+        if (row.outcome !== 'ok') errorRequests += 1;
+        totalInputTokens += row.inputTokens;
+        totalOutputTokens += row.outputTokens;
+        totalCacheReadTokens += row.cacheReadTokens;
+        totalCacheWriteTokens += row.cacheWriteTokens + row.cacheWrite1hTokens;
+        totalCostNanodollars += row.costNanodollars ?? 0;
+      }
+      if (row.createdAt >= nowMs - 60_000 && this.matchesFilter(row, filter, false)) {
+        rpm += 1;
+        tpm += row.inputTokens + row.outputTokens;
+      }
+    }
+    return {
+      totalRequests,
+      errorRequests,
+      totalInputTokens,
+      totalOutputTokens,
+      totalCacheReadTokens,
+      totalCacheWriteTokens,
+      totalCostNanodollars,
+      totalCostUsd: nanodollarsToDecimalUsd(totalCostNanodollars),
+      rpm,
+      tpm,
+    };
+  }
+
+  deleteBeforeBatch(cutoffMs: number, limit: number): Promise<number> {
+    const expired = this.rows
+      .filter(row => row.createdAt < cutoffMs)
+      .sort((a, b) => (a.createdAt !== b.createdAt ? a.createdAt - b.createdAt : a.id.localeCompare(b.id)))
+      .slice(0, limit);
+    const expiredIds = new Set(expired.map(row => row.id));
+    this.rows = this.rows.filter(row => !expiredIds.has(row.id));
+    return Promise.resolve(expiredIds.size);
+  }
+
+  countBefore(cutoffMs: number): Promise<number> {
+    return Promise.resolve(this.rows.filter(row => row.createdAt < cutoffMs).length);
+  }
+
+  deleteAll(): Promise<void> {
+    this.rows = [];
     return Promise.resolve();
   }
 }
@@ -2811,6 +2993,7 @@ export class InMemoryRepo implements Repo {
   usage: UsageRepo;
   webSearchUsage: WebSearchUsageRepo;
   performance: PerformanceRepo;
+  requestLogs: RequestLogsRepo;
   siteSettings: SiteSettingsRepo;
   clientSettings: ClientSettingsRepo;
   webSearchConfig: WebSearchConfigRepo;
@@ -2874,6 +3057,7 @@ export class InMemoryRepo implements Repo {
     const upstreams = new MemoryUpstreamRepo(upstreamStore, backoffRows);
     const proxies = new MemoryProxyRepo(upstreams, backoffRows);
     this.upstreams = upstreams;
+    this.requestLogs = new MemoryRequestLogsRepo(this.users, this.apiKeys, this.upstreams);
     this.upstreamModels = new MemoryUpstreamModelsRepo(upstreamStore);
     this.proxies = proxies;
     this.proxyBackoffs = new MemoryProxyBackoffRepo(backoffRows, proxies, upstreams);

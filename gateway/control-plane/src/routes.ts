@@ -30,11 +30,12 @@ import { listOAuthProviders, oauthCallback, oauthCallbackQuerySchema, startOAuth
 import { performanceOverview } from './performance/routes.ts';
 import { createPluginRoutes, createPluginSdkRoutes, PLUGINS_API_BASE_PATH } from './plugins/routes.ts';
 import { createProxy, deleteProxy, listAllBackoffs, listProxies, listProxyBackoffs, listProxyOptions, resetProxyBackoffs, testProxy, updateProxy } from './proxies/routes.ts';
-import { accessRecordBody, upstreamMetricsQuery, upstreamOptionsQuery, authLoginBody, authLoginTwoFactorBody, passkeyAuthOptionsBody, passkeyAuthVerifyBody, passkeyRegisterVerifyBody, totpDisableBody, totpEnableBody, changeOwnPasswordBody, clientSettingsOverridesBody, updateOwnPreferencesBody, createAliasBody, createGroupBody, createKeyBody, createProxyBody, createUserBody, exportQuery, importBody, modelsQuery, performanceQuery, proxyOptionsQuery, resetBackoffBody, reorderAccessRecordsBody, reorderUpstreamsBody, resolveAccessBody, rotateKeyBody, siteSettingsBody, testProxyBody, tokenUsageOverviewQuery, tokenUsageQuery, updateAliasBody, updateGroupBody, updateKeyBody, updateProxyBody, updateUpstreamBody, updateUserBody, webSearchConfigSchema, webSearchUsageQuery } from './schemas.ts';
+import { cleanupRequestLogs, exportRequestLogs, getRequestLogDetail, getRequestLogStats, listRequestLogs } from './request-logs/routes.ts';
+import { accessRecordBody, upstreamMetricsQuery, upstreamOptionsQuery, authLoginBody, authLoginTwoFactorBody, passkeyAuthOptionsBody, passkeyAuthVerifyBody, passkeyRegisterVerifyBody, totpDisableBody, totpEnableBody, changeOwnPasswordBody, clientSettingsOverridesBody, updateOwnPreferencesBody, createAliasBody, createGroupBody, createKeyBody, createProxyBody, createUserBody, exportQuery, importBody, modelsQuery, performanceQuery, proxyOptionsQuery, requestLogsCleanupBody, requestLogSettingsBody, requestLogsListQuery, resetBackoffBody, reorderAccessRecordsBody, reorderUpstreamsBody, resolveAccessBody, rotateKeyBody, siteSettingsBody, testProxyBody, tokenUsageOverviewQuery, tokenUsageQuery, updateAliasBody, updateGroupBody, updateKeyBody, updateProxyBody, updateUpstreamBody, updateUserBody, webSearchConfigSchema, webSearchUsageQuery } from './schemas.ts';
 import { getWebSearchConfigRoute, putWebSearchConfigRoute, testWebSearchConfigRoute } from './search-config/routes.ts';
 import { webSearchUsage } from './search-usage/routes.ts';
 import { saveUpstream } from './shared/save-upstreams.ts';
-import { getSiteSettings, putSiteSettings } from './site-settings/routes.ts';
+import { getRequestLogSettings, getSiteSettings, putRequestLogSettings, putSiteSettings } from './site-settings/routes.ts';
 import { tokenUsageOverview } from './token-usage/overview.ts';
 import { tokenUsage } from './token-usage/routes.ts';
 import { upstreamMetrics } from './upstream-metrics/routes.ts';
@@ -290,6 +291,10 @@ export const createControlPlaneRoutes = <const Registrations extends readonly An
     // gate at catalog and dispatch time; this endpoint only feeds picker labels.
     .get('/api/upstream-options', zValidator('query', upstreamOptionsQuery), listUpstreamOptions)
     .route('/api/dump', dumpRoutes)
+    .get('/api/request-logs', zValidator('query', requestLogsListQuery), listRequestLogs)
+    .get('/api/request-logs/stats', zValidator('query', requestLogsListQuery), getRequestLogStats)
+    .get('/api/request-logs/export', zValidator('query', requestLogsListQuery), exportRequestLogs)
+    .get('/api/request-logs/:id', getRequestLogDetail)
     // Per-user Agent Setup lease control routes (POST / PUT / heartbeat). Not
     // admin-gated. The public GET/HEAD setup-script routes are mounted separately
     // in app.ts, ahead of this middleware chain.
@@ -347,6 +352,9 @@ export const createControlPlaneRoutes = <const Registrations extends readonly An
       .put('/aliases/:id', zValidator('json', updateAliasBody), updateAlias)
       .delete('/aliases/:id', deleteAlias)
       .put('/site-settings', zValidator('json', siteSettingsBody), putSiteSettings)
+      .get('/site-settings/request-logs', getRequestLogSettings)
+      .put('/site-settings/request-logs', zValidator('json', requestLogSettingsBody), putRequestLogSettings)
+      .post('/request-logs/cleanup', zValidator('json', requestLogsCleanupBody), cleanupRequestLogs)
       .put('/client-settings/global', zValidator('json', clientSettingsOverridesBody), putGlobalClientSettings)
       .get('/search-config', getWebSearchConfigRoute)
       .put('/search-config', zValidator('json', webSearchConfigSchema), putWebSearchConfigRoute)

@@ -9,10 +9,12 @@ import type { AccessRecordInput } from '@floway-dev/gateway-access-control';
 import type { WithUpstreamKind } from '@floway-dev/gateway-catalog';
 import {
   CLIENT_SETTINGS_OVERRIDE_SCOPES,
+  DEFAULT_REQUEST_LOG_SETTINGS,
   isWebSearchBackendName,
   parseClientSettingsOverrides,
   parsePerformanceOperation,
   parseUserPreferences,
+  REQUEST_LOG_RETENTION_MAX_DAYS,
   RETENTION_MAX_SECONDS,
   type PerformanceMetric,
   type PerformanceMetricsRecord,
@@ -622,8 +624,17 @@ const upstreamMetricsSchema = parsedBy((value): UpstreamMetricRecord => {
 // A NULL name is the deployment accepting the built-in default, so the import
 // must be able to express it. Trimming matches the write route, which keeps a
 // re-import of an export byte-identical.
+const requestLogSettingsSchema = z.object({
+  enabled: z.boolean(),
+  retentionDays: z.number().int().min(1).max(REQUEST_LOG_RETENTION_MAX_DAYS).nullable(),
+  recordIp: z.boolean(),
+  userMaxRangeDays: z.number().int().min(1).max(REQUEST_LOG_RETENTION_MAX_DAYS),
+  userExportEnabled: z.boolean(),
+}).strict();
+
 const siteSettingsSchema = z.object({
   siteName: z.string().max(64).nullable().transform(value => value == null || value.trim() === '' ? null : value.trim()),
+  requestLogs: requestLogSettingsSchema.optional().transform(value => value ?? { ...DEFAULT_REQUEST_LOG_SETTINGS }),
 }).strict();
 
 const parseUpstreamsCollection = async (

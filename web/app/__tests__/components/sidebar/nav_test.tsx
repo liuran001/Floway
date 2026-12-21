@@ -53,9 +53,9 @@ test('supports desktop collapse toggle with icon-only mode and hover tooltips', 
   renderSidebar(true, false, { collapsed: true, onToggleCollapse });
   const expandButton = screen.getByRole('button', { name: 'Expand sidebar' });
   expect(expandButton.getAttribute('aria-expanded')).toBe('false');
-  // Collapsed rail hides visible text labels and section headers while preserving accessible names.
-  expect(screen.queryByText('Upstreams')).toBeNull();
-  expect(screen.queryByText('Providers')).toBeNull();
+  // Collapsed rail hides text labels and section headers for smooth transitions while preserving accessible link names.
+  expect(screen.getByText('Upstreams').getAttribute('aria-hidden')).toBe('true');
+  expect(screen.getByText('Providers').closest('[aria-hidden="true"]')).toBeTruthy();
 
   const upstreamsLink = screen.getByRole('link', { name: 'Upstreams' });
   fireEvent.pointerEnter(upstreamsLink);

@@ -382,31 +382,27 @@ export default function DashboardIndex({ loaderData }: Route.ComponentProps) {
       </div>
 
       <div className="grid grid-cols-[minmax(0,2fr)_minmax(290px,1fr)] gap-4 max-[1050px]:grid-cols-1 items-start">
-        <div className="flex flex-col gap-4 min-w-0">
-          <Panel className="flex flex-col gap-2 !p-4 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <Text size={300} weight="semibold">{t('overview.chart.title')}</Text>
-              <RouteLink to="/dashboard/monitor/usage">
-                {t('overview.chart.viewAll')}
-              </RouteLink>
-            </div>
-            <TokenUsageCharts
-              dimensions={dimensions}
-              groupBy="model"
-              hidden={hiddenSeries}
-              loadedAt={data.loadedAt}
-              metric={chartMetric}
-              onHiddenChange={setHiddenSeries}
-              onMetricChange={setChartMetric}
-              range={range}
-              title={null}
-              upstreams={data.usage?.upstreams ?? []}
-              usage={data.usage}
-            />
-          </Panel>
-
-          <OverviewTopModelsCard usage={data.usage} />
-        </div>
+        <Panel className="flex flex-col gap-2 !p-4 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <Text size={300} weight="semibold">{t('overview.chart.title')}</Text>
+            <RouteLink to="/dashboard/monitor/usage">
+              {t('overview.chart.viewAll')}
+            </RouteLink>
+          </div>
+          <TokenUsageCharts
+            dimensions={dimensions}
+            groupBy="model"
+            hidden={hiddenSeries}
+            loadedAt={data.loadedAt}
+            metric={chartMetric}
+            onHiddenChange={setHiddenSeries}
+            onMetricChange={setChartMetric}
+            range={range}
+            title={null}
+            upstreams={data.usage?.upstreams ?? []}
+            usage={data.usage}
+          />
+        </Panel>
 
         <div className="flex flex-col gap-4 min-w-0">
           <OverviewQuickConnectCard
@@ -417,7 +413,10 @@ export default function DashboardIndex({ loaderData }: Route.ComponentProps) {
         </div>
       </div>
 
-      <OverviewRecentRequestsCard now={data.loadedAt} records={data.recent} />
+      <div className="grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-4 max-[1150px]:grid-cols-1 items-stretch">
+        <OverviewTopModelsCard usage={data.usage} />
+        <OverviewRecentRequestsCard now={data.loadedAt} records={data.recent} />
+      </div>
     </section>
   );
 }

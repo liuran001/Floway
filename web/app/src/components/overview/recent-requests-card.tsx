@@ -26,7 +26,7 @@ export function OverviewRecentRequestsCard({
   const navigate = useNavigate();
 
   return (
-    <Panel className="flex flex-col gap-3 !p-4 min-w-0">
+    <Panel className="flex flex-col gap-3 !p-4 min-w-0 h-full">
       <div className="flex items-center justify-between gap-2">
         <Text size={300} weight="semibold">{t('overview.recent.title')}</Text>
         <RouteLink to="/dashboard/monitor/requests">
@@ -72,7 +72,7 @@ export function OverviewRecentRequestsCard({
                         </Text>
                       </div>
                     </td>
-                    <td className="py-2 px-3 max-w-[260px]">
+                    <td className="py-2 px-3 max-w-[200px]">
                       <Text size={200} className="font-mono" truncate wrap={false}>
                         {record.model ?? record.requestedModel ?? record.path}
                       </Text>

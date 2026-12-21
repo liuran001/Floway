@@ -45,17 +45,120 @@ const useStyles = makeStyles({
   item: {
     gap: '12px',
     minHeight: '36px',
+    overflow: 'hidden',
     paddingBottom: '8px',
     paddingLeft: '12px',
     paddingRight: '14px',
     paddingTop: '8px',
+    whiteSpace: 'nowrap',
   },
-  // Compact pane centers the 20px glyph inside the 44px rail slot.
+  // Compact pane keeps the 20px glyph at left: 12px inside the 44px rail slot
+  // (12 + 20 + 12 = 44), so icons stay anchored with zero horizontal jump
+  // while the sidebar width transitions.
   itemCollapsed: {
     gap: 0,
-    justifyContent: 'center',
-    paddingLeft: 0,
-    paddingRight: 0,
+    paddingLeft: '12px',
+    paddingRight: '12px',
+  },
+  itemLabel: {
+    display: 'inline-block',
+    maxWidth: '200px',
+    opacity: 1,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    transitionDuration: 'var(--winui-expand-animation-duration)',
+    transitionProperty: 'opacity, max-width',
+    transitionTimingFunction: 'var(--winui-control-fast-out-slow-in-easing)',
+    whiteSpace: 'nowrap',
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: 'var(--winui-reduced-motion-duration)',
+    },
+  },
+  itemLabelCollapsed: {
+    maxWidth: 0,
+    opacity: 0,
+    transitionDuration: 'var(--winui-collapse-animation-duration)',
+  },
+  header: {
+    paddingBottom: '16px',
+    paddingLeft: '20px',
+    paddingRight: '20px',
+    paddingTop: '16px',
+    transitionDuration: 'var(--winui-expand-animation-duration)',
+    transitionProperty: 'padding',
+    transitionTimingFunction: 'var(--winui-control-fast-out-slow-in-easing)',
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: 'var(--winui-reduced-motion-duration)',
+    },
+  },
+  headerCollapsed: {
+    paddingLeft: '16px',
+    paddingRight: '16px',
+    transitionDuration: 'var(--winui-collapse-animation-duration)',
+  },
+  logoSlot: {
+    display: 'flex',
+    flexGrow: 1,
+    flexShrink: 1,
+    marginRight: '8px',
+    maxWidth: '280px',
+    minWidth: 0,
+    opacity: 1,
+    overflow: 'hidden',
+    transitionDuration: 'var(--winui-expand-animation-duration)',
+    transitionProperty: 'max-width, opacity, margin-right',
+    transitionTimingFunction: 'var(--winui-control-fast-out-slow-in-easing)',
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: 'var(--winui-reduced-motion-duration)',
+    },
+  },
+  logoSlotCollapsed: {
+    flexGrow: 0,
+    marginRight: 0,
+    maxWidth: 0,
+    opacity: 0,
+    pointerEvents: 'none',
+    transitionDuration: 'var(--winui-collapse-animation-duration)',
+  },
+  sectionHeaderWrap: {
+    maxHeight: '44px',
+    opacity: 1,
+    overflow: 'hidden',
+    transitionDuration: 'var(--winui-expand-animation-duration)',
+    transitionProperty: 'max-height, opacity',
+    transitionTimingFunction: 'var(--winui-control-fast-out-slow-in-easing)',
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: 'var(--winui-reduced-motion-duration)',
+    },
+  },
+  sectionHeaderWrapCollapsed: {
+    maxHeight: 0,
+    opacity: 0,
+    transitionDuration: 'var(--winui-collapse-animation-duration)',
+  },
+  sectionDivider: {
+    backgroundColor: 'var(--winui-divider-stroke-default)',
+    height: '1px',
+    marginBottom: 0,
+    marginLeft: '8px',
+    marginRight: '8px',
+    marginTop: 0,
+    maxHeight: 0,
+    opacity: 0,
+    overflow: 'hidden',
+    transitionDuration: 'var(--winui-collapse-animation-duration)',
+    transitionProperty: 'max-height, opacity, margin-top, margin-bottom',
+    transitionTimingFunction: 'var(--winui-control-fast-out-slow-in-easing)',
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: 'var(--winui-reduced-motion-duration)',
+    },
+  },
+  sectionDividerVisible: {
+    marginBottom: '8px',
+    marginTop: '8px',
+    maxHeight: '1px',
+    opacity: 1,
+    transitionDuration: 'var(--winui-expand-animation-duration)',
   },
   // ShareIos draws its tray opening upward. Turned a quarter clockwise the
   // arrow leaves to the right, which is the direction a sign-out reads in.
@@ -96,7 +199,12 @@ function SidebarLink({ collapsed = false, icon, label, onNavigate, pending, to }
       onClick={handleClick}
       value={to}
     >
-      {collapsed ? null : label}
+      <span
+        aria-hidden={collapsed || undefined}
+        className={mergeClasses(styles.itemLabel, collapsed && styles.itemLabelCollapsed)}
+      >
+        {label}
+      </span>
     </NavItem>
   );
   return collapsed
@@ -157,7 +265,12 @@ export function Sidebar({
       icon={<ShareIos20Color className={styles.signOutIcon} idPrefix={iconIdPrefix} />}
       value="logout"
     >
-      {collapsed ? null : signOutLabel}
+      <span
+        aria-hidden={collapsed || undefined}
+        className={mergeClasses(styles.itemLabel, collapsed && styles.itemLabelCollapsed)}
+      >
+        {signOutLabel}
+      </span>
     </NavItem>
   );
 
@@ -177,14 +290,20 @@ export function Sidebar({
       surfaceMotion={null}
       type="inline"
     >
-      <NavDrawerHeader className={collapsed ? '!bg-transparent !px-[10px] !py-4' : '!bg-transparent !px-5 !py-4'}>
-        <div className={collapsed ? 'flex items-center justify-center min-h-10' : 'flex items-center gap-2 min-h-10'}>
-          {!collapsed && <FlowayLogo onNavigate={onNavigate} to="/dashboard" />}
+      <NavDrawerHeader className={mergeClasses('!bg-transparent', styles.header, collapsed && styles.headerCollapsed)}>
+        <div className="flex items-center min-h-10">
+          <div
+            aria-hidden={collapsed || undefined}
+            className={mergeClasses(styles.logoSlot, collapsed && styles.logoSlotCollapsed)}
+            inert={collapsed}
+          >
+            <FlowayLogo onNavigate={onNavigate} to="/dashboard" />
+          </div>
           {onNavigate ? (
             <Button
               appearance="subtle"
               aria-label={t('app.navigation.close')}
-              className="!ml-auto flex-none"
+              className="flex-none"
               icon={<DismissRegular />}
               onClick={onNavigate}
             />
@@ -197,7 +316,7 @@ export function Sidebar({
               <Button
                 appearance="subtle"
                 aria-expanded={!collapsed}
-                className={collapsed ? 'flex-none' : '!ml-auto flex-none'}
+                className="flex-none"
                 icon={collapsed ? <PanelLeftExpandRegular /> : <PanelLeftContractRegular />}
                 onClick={onToggleCollapse}
               />
@@ -211,10 +330,19 @@ export function Sidebar({
             <NavSelectionIndicator containerRef={bodyRef} inset={NAV_INDICATOR_INSET} otherListIs="below" selectedValue={selectedValue} />
             {visibleGroups.map((group, groupIndex) => (
               <div key={group.labelKey ?? groupIndex}>
-                {collapsed ? (
-                  groupIndex > 0 && <div aria-hidden="true" className="mx-2 my-2 h-px bg-[var(--winui-divider-stroke-default)]" />
-                ) : (
-                  group.labelKey && <NavSectionHeader>{t(group.labelKey)}</NavSectionHeader>
+                {groupIndex > 0 && (
+                  <div
+                    aria-hidden="true"
+                    className={mergeClasses(styles.sectionDivider, collapsed && styles.sectionDividerVisible)}
+                  />
+                )}
+                {group.labelKey && (
+                  <div
+                    aria-hidden={collapsed || undefined}
+                    className={mergeClasses(styles.sectionHeaderWrap, collapsed && styles.sectionHeaderWrapCollapsed)}
+                  >
+                    <NavSectionHeader>{t(group.labelKey)}</NavSectionHeader>
+                  </div>
                 )}
                 <div className="grid gap-1">
                   {group.items.map(item => {

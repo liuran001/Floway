@@ -206,8 +206,10 @@ function DashboardShell({ user }: { user: AuthUser }) {
         >
           {t('app.navigation.skip')}
         </a>
-        <div className={`grid ${sidebarCollapsed ? 'grid-cols-[64px_minmax(0,1fr)]' : 'grid-cols-[clamp(240px,18vw,290px)_minmax(0,1fr)]'} grid-rows-[minmax(0,1fr)] h-[100dvh] min-h-0 max-[900px]:grid-cols-1 max-[900px]:grid-rows-[58px_minmax(0,1fr)]`}>
-          <div className="min-h-0 max-[900px]:hidden">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] h-[100dvh] min-h-0 max-[900px]:grid-cols-1 max-[900px]:grid-rows-[58px_minmax(0,1fr)]">
+          <div
+            className={`min-h-0 overflow-hidden max-[900px]:hidden transition-[width] ease-[var(--winui-control-fast-out-slow-in-easing)] motion-reduce:transition-none ${sidebarCollapsed ? 'w-[64px] duration-[var(--winui-collapse-animation-duration)]' : 'w-[clamp(240px,18vw,290px)] duration-[var(--winui-expand-animation-duration)]'}`}
+          >
             <Sidebar collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebarCollapsed} user={user} />
           </div>
           <header className="hidden max-[900px]:flex items-center gap-3 border-b border-b-solid border-fui-divider px-4">

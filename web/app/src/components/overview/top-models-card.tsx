@@ -58,7 +58,7 @@ export function OverviewTopModelsCard({ usage }: { usage: UsageOverviewResponse 
   }, [topModels]);
 
   return (
-    <Panel className="flex flex-col gap-3 !p-4 min-w-0">
+    <Panel className="flex flex-col gap-3 !p-4 min-w-0 h-full">
       <Text size={300} weight="semibold">{t('overview.topModels.title')}</Text>
       {topModels.length === 0 ? (
         <EmptyStateLine>{t('overview.topModels.empty')}</EmptyStateLine>

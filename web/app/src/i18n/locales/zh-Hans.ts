@@ -1356,7 +1356,7 @@ const zhHansCN = {
         badges: {
           stream: '流式',
           deletedKey: '已删除',
-          hasDump: '含正文',
+          hasDump: '正文',
           translated: '已转译',
         },
         outcomes: {

@@ -65,6 +65,7 @@ const sampleStats: RequestLogStats = {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  window.localStorage.removeItem('floway.requests.detailHeightPercent');
 });
 
 describe('requests page (per-request logs)', () => {
@@ -176,14 +177,43 @@ describe('requests page (per-request logs)', () => {
     expect(fetchedUrls).toEqual(['/api/request-logs/rec-1']);
 
     // Wide-screen bottom-docked panel keeps the table visible, highlights the selected row,
-    // and supports Expand / Restore / Close without blocking row switches.
+    // supports drag/keyboard resizing, and supports Expand / Restore / Close without blocking row switches.
     const table = screen.getByRole('table', { name: 'Recorded requests' });
     const selectedRow = table.querySelector('tbody tr');
     expect(selectedRow?.getAttribute('aria-selected')).toBe('true');
+
+    const separator = screen.getByRole('separator', { name: 'Drag to resize details panel (double-click to reset)' });
+    expect(separator.getAttribute('aria-valuenow')).toBe('48');
+
+    const splitContainer = separator.parentElement as HTMLElement;
+    vi.spyOn(splitContainer, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 1200,
+      bottom: 1000,
+      width: 1200,
+      height: 1000,
+      toJSON: () => ({}),
+    });
+    fireEvent.pointerDown(separator, { button: 0, clientY: 520 });
+    fireEvent(window, new MouseEvent('pointermove', { clientY: 400 }));
+    fireEvent(window, new MouseEvent('pointerup', { clientY: 400 }));
+    expect(separator.getAttribute('aria-valuenow')).toBe('60');
+    expect(window.localStorage.getItem('floway.requests.detailHeightPercent')).toBe('60');
+
+    fireEvent.keyDown(separator, { key: 'ArrowUp' });
+    expect(separator.getAttribute('aria-valuenow')).toBe('65');
+    fireEvent.doubleClick(separator);
+    expect(separator.getAttribute('aria-valuenow')).toBe('48');
+
     const expandButton = screen.getByRole('button', { name: 'Expand' });
     fireEvent.click(expandButton);
+    expect(screen.queryByRole('separator')).toBeNull();
     expect(screen.getByRole('button', { name: 'Restore' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    expect(screen.getByRole('separator')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Expand' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close request details' }));
     expect(screen.queryByRole('complementary', { name: 'Request details' })).toBeNull();

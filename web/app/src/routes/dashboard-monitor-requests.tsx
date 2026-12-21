@@ -1,4 +1,12 @@
-import { useCallback, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { useSearchParams, type ShouldRevalidateFunctionArgs } from 'react-router';
 
 import {
@@ -45,6 +53,36 @@ export const handle = dashboardWorkspaceHandle;
 
 const DEFAULT_PAGE_SIZE: RequestLogPageSize = 50;
 const HOUR_MS = 60 * 60 * 1000;
+const DETAIL_HEIGHT_STORAGE_KEY = 'floway.requests.detailHeightPercent';
+const DEFAULT_DETAIL_HEIGHT_PERCENT = 48;
+const MIN_DETAIL_HEIGHT_PERCENT = 20;
+const MAX_DETAIL_HEIGHT_PERCENT = 85;
+const MIN_DETAIL_HEIGHT_PX = 220;
+const MIN_LIST_HEIGHT_PX = 140;
+
+const clampDetailHeightPercent = (value: number): number =>
+  Math.min(MAX_DETAIL_HEIGHT_PERCENT, Math.max(MIN_DETAIL_HEIGHT_PERCENT, Math.round(value * 10) / 10));
+
+const readStoredDetailHeightPercent = (): number => {
+  if (typeof window === 'undefined') return DEFAULT_DETAIL_HEIGHT_PERCENT;
+  try {
+    const raw = window.localStorage.getItem(DETAIL_HEIGHT_STORAGE_KEY);
+    if (raw === null) return DEFAULT_DETAIL_HEIGHT_PERCENT;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? clampDetailHeightPercent(parsed) : DEFAULT_DETAIL_HEIGHT_PERCENT;
+  } catch {
+    return DEFAULT_DETAIL_HEIGHT_PERCENT;
+  }
+};
+
+const writeStoredDetailHeightPercent = (value: number): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DETAIL_HEIGHT_STORAGE_KEY, String(clampDetailHeightPercent(value)));
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
+};
 
 const parseRangePreset = (raw: string | null): RequestLogRangePreset => {
   if (raw === '1h' || raw === '24h' || raw === '7d' || raw === '30d' || raw === 'all') return raw;
@@ -248,7 +286,15 @@ export default function DashboardMonitorRequests({ loaderData }: Route.Component
   const [exporting, setExporting] = useState(false);
   const [sensitiveVisible, setSensitiveVisible] = useState(true);
   const [drawerExpanded, setDrawerExpanded] = useState(false);
+  const [detailHeightPercent, setDetailHeightPercent] = useState<number>(readStoredDetailHeightPercent);
+  const [resizingDrawer, setResizingDrawer] = useState(false);
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
   const narrow = useMediaQuery('(max-width: 900px)');
+
+  useEffect(() => () => {
+    resizeCleanupRef.current?.();
+  }, []);
 
   const effectiveView: 'all' | 'self' = loaderData.canViewAll ? filters.view : 'self';
   const effectiveFilters = useMemo<RequestLogsFilterState>(
@@ -258,6 +304,79 @@ export default function DashboardMonitorRequests({ loaderData }: Route.Component
 
   const bottomDocked = !narrow && selectedRecordId !== null;
   const effectiveDrawerExpanded = bottomDocked && drawerExpanded;
+
+  const updateDetailHeightPercent = useCallback((nextPercent: number) => {
+    const clamped = clampDetailHeightPercent(nextPercent);
+    setDetailHeightPercent(clamped);
+    writeStoredDetailHeightPercent(clamped);
+  }, []);
+
+  const handleResizePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const container = splitContainerRef.current;
+    if (!container) return;
+    const containerHeight = container.getBoundingClientRect().height;
+    if (containerHeight <= 0) return;
+
+    event.preventDefault();
+    resizeCleanupRef.current?.();
+
+    const startY = event.clientY;
+    const maxHeightPx = Math.max(MIN_DETAIL_HEIGHT_PX, containerHeight - MIN_LIST_HEIGHT_PX);
+    const startHeightPx = Math.min(
+      maxHeightPx,
+      Math.max(MIN_DETAIL_HEIGHT_PX, (detailHeightPercent / 100) * containerHeight),
+    );
+    let latestPercent = detailHeightPercent;
+
+    const prevCursor = document.body.style.cursor;
+    const prevUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
+    setResizingDrawer(true);
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const nextHeightPx = Math.min(
+        maxHeightPx,
+        Math.max(MIN_DETAIL_HEIGHT_PX, startHeightPx + (startY - moveEvent.clientY)),
+      );
+      latestPercent = clampDetailHeightPercent((nextHeightPx / containerHeight) * 100);
+      setDetailHeightPercent(latestPercent);
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerEnd);
+      window.removeEventListener('pointercancel', onPointerEnd);
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevUserSelect;
+      setResizingDrawer(false);
+      resizeCleanupRef.current = null;
+    };
+
+    const onPointerEnd = () => {
+      cleanup();
+      writeStoredDetailHeightPercent(latestPercent);
+    };
+
+    resizeCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerEnd);
+    window.addEventListener('pointercancel', onPointerEnd);
+  }, [detailHeightPercent]);
+
+  const handleResizeKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      updateDetailHeightPercent(detailHeightPercent + 5);
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      updateDetailHeightPercent(detailHeightPercent - 5);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      updateDetailHeightPercent(DEFAULT_DETAIL_HEIGHT_PERCENT);
+    }
+  }, [detailHeightPercent, updateDetailHeightPercent]);
 
   const updateFilters = useCallback((patch: Partial<RequestLogsFilterState>) => {
     const next = { ...effectiveFilters, ...patch };
@@ -376,67 +495,94 @@ export default function DashboardMonitorRequests({ loaderData }: Route.Component
         title={t('requests.title')}
       />
 
-      <div className={effectiveDrawerExpanded ? 'hidden' : narrow ? 'flex flex-col gap-3 min-w-0' : 'flex-1 min-h-0 overflow-y-auto flex flex-col gap-3 min-w-0'}>
-        {state.error && (
-          <OutcomeMessageBar onDismiss={() => setState(current => ({ ...current, error: null }))}>
-            {state.error}
-          </OutcomeMessageBar>
+      <div
+        ref={splitContainerRef}
+        className={narrow ? 'flex flex-col gap-3 min-w-0' : 'flex-1 min-h-0 flex flex-col min-w-0'}
+      >
+        <div className={effectiveDrawerExpanded ? 'hidden' : narrow ? 'flex flex-col gap-3 min-w-0' : 'flex-1 min-h-0 overflow-y-auto flex flex-col gap-3 min-w-0'}>
+          {state.error && (
+            <OutcomeMessageBar onDismiss={() => setState(current => ({ ...current, error: null }))}>
+              {state.error}
+            </OutcomeMessageBar>
+          )}
+
+          <Panel className={`${PANEL_STACK_CLASS} min-w-0 flex-none`}>
+            <RequestLogsToolbar
+              canExport={loaderData.isAdmin || loaderData.userExportEnabled}
+              canViewAll={loaderData.canViewAll}
+              exporting={exporting}
+              facets={state.facets}
+              filters={effectiveFilters}
+              isAdmin={loaderData.isAdmin}
+              onChange={updateFilters}
+              onExport={() => void handleExport()}
+              onReset={resetFilters}
+              onToggleSensitive={() => setSensitiveVisible(value => !value)}
+              sensitiveVisible={sensitiveVisible}
+            />
+
+            <RequestLogsStatsBar
+              loading={refreshing}
+              sensitiveVisible={sensitiveVisible}
+              stats={state.stats}
+            />
+          </Panel>
+
+          <Panel className="!block overflow-hidden min-w-0 flex-none" padding="flush">
+            <RequestLogsTable
+              hasActiveFilters={hasActiveFilters}
+              hasMore={state.hasMore}
+              loadingPage={loadingPage}
+              onOpenPayload={id => selectRecord(id, 'payload')}
+              onPageChange={handlePageChange}
+              onPageSizeChange={handlePageSizeChange}
+              onSelect={id => selectRecord(id, 'overview')}
+              page={state.page}
+              pageSize={state.pageSize}
+              records={state.records}
+              selectedId={selectedRecordId}
+              sensitiveVisible={sensitiveVisible}
+              showUpstreamColumn={loaderData.isAdmin}
+              showUserColumn={effectiveView === 'all' && loaderData.canViewAll}
+              totalCount={state.stats?.totalRequests ?? null}
+            />
+          </Panel>
+        </div>
+
+        {bottomDocked && !effectiveDrawerExpanded && (
+          <div
+            aria-label={t('requests.logs.drawer.resize')}
+            aria-orientation="horizontal"
+            aria-valuemax={MAX_DETAIL_HEIGHT_PERCENT}
+            aria-valuemin={MIN_DETAIL_HEIGHT_PERCENT}
+            aria-valuenow={Math.round(detailHeightPercent)}
+            className="group winui-focus-rect rounded flex-none h-3 flex items-center justify-center cursor-row-resize select-none touch-none"
+            onDoubleClick={() => updateDetailHeightPercent(DEFAULT_DETAIL_HEIGHT_PERCENT)}
+            onKeyDown={handleResizeKeyDown}
+            onPointerDown={handleResizePointerDown}
+            role="separator"
+            tabIndex={0}
+            title={t('requests.logs.drawer.resize')}
+          >
+            <span
+              className={`h-1 rounded-full transition-all ${resizingDrawer ? 'w-14 bg-[var(--colorBrandForeground1)]' : 'w-10 bg-[var(--winui-control-strong-stroke-default)] opacity-45 group-hover:w-14 group-hover:opacity-100 group-hover:bg-[var(--colorBrandForeground1)] group-focus-visible:w-14 group-focus-visible:opacity-100 group-focus-visible:bg-[var(--colorBrandForeground1)]'}`}
+            />
+          </div>
         )}
 
-        <Panel className={`${PANEL_STACK_CLASS} min-w-0 flex-none`}>
-          <RequestLogsToolbar
-            canExport={loaderData.isAdmin || loaderData.userExportEnabled}
-            canViewAll={loaderData.canViewAll}
-            exporting={exporting}
-            facets={state.facets}
-            filters={effectiveFilters}
-            isAdmin={loaderData.isAdmin}
-            onChange={updateFilters}
-            onExport={() => void handleExport()}
-            onReset={resetFilters}
-            onToggleSensitive={() => setSensitiveVisible(value => !value)}
-            sensitiveVisible={sensitiveVisible}
-          />
-
-          <RequestLogsStatsBar
-            loading={refreshing}
-            sensitiveVisible={sensitiveVisible}
-            stats={state.stats}
-          />
-        </Panel>
-
-        <Panel className="!block overflow-hidden min-w-0 flex-none" padding="flush">
-          <RequestLogsTable
-            hasActiveFilters={hasActiveFilters}
-            hasMore={state.hasMore}
-            loadingPage={loadingPage}
-            onOpenPayload={id => selectRecord(id, 'payload')}
-            onPageChange={handlePageChange}
-            onPageSizeChange={handlePageSizeChange}
-            onSelect={id => selectRecord(id, 'overview')}
-            page={state.page}
-            pageSize={state.pageSize}
-            records={state.records}
-            selectedId={selectedRecordId}
-            sensitiveVisible={sensitiveVisible}
-            showUpstreamColumn={loaderData.isAdmin}
-            showUserColumn={effectiveView === 'all' && loaderData.canViewAll}
-            totalCount={state.stats?.totalRequests ?? null}
-          />
-        </Panel>
+        <RequestLogDrawer
+          dockedHeight={`clamp(${MIN_DETAIL_HEIGHT_PX}px, ${detailHeightPercent}%, calc(100% - ${MIN_LIST_HEIGHT_PX}px))`}
+          expanded={effectiveDrawerExpanded}
+          onClose={() => {
+            setDrawerExpanded(false);
+            selectRecord(null);
+          }}
+          onTabChange={nextTab => selectRecord(selectedRecordId, nextTab)}
+          onToggleExpand={() => setDrawerExpanded(value => !value)}
+          recordId={selectedRecordId}
+          tab={drawerTab}
+        />
       </div>
-
-      <RequestLogDrawer
-        expanded={effectiveDrawerExpanded}
-        onClose={() => {
-          setDrawerExpanded(false);
-          selectRecord(null);
-        }}
-        onTabChange={nextTab => selectRecord(selectedRecordId, nextTab)}
-        onToggleExpand={() => setDrawerExpanded(value => !value)}
-        recordId={selectedRecordId}
-        tab={drawerTab}
-      />
     </section>
   );
 }

@@ -1393,6 +1393,7 @@ const en = {
           tabPayload: 'Captured payload',
           expand: 'Expand',
           restore: 'Restore',
+          resize: 'Drag to resize details panel (double-click to reset)',
           requestId: 'Request ID',
           startedAt: 'Started',
           completedAt: 'Completed',

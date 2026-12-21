@@ -1384,6 +1384,7 @@ const zhHansCN = {
           tabPayload: '抓包正文',
           expand: '放大',
           restore: '还原',
+          resize: '拖动调整详情面板高度（双击重置）',
           requestId: '请求 ID',
           startedAt: '开始时间',
           completedAt: '完成时间',

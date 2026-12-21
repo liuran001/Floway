@@ -112,6 +112,7 @@ export function RequestLogDrawer({
   recordId,
   tab,
   expanded,
+  dockedHeight,
   onTabChange,
   onToggleExpand,
   onClose,
@@ -119,6 +120,7 @@ export function RequestLogDrawer({
   recordId: string | null;
   tab: RequestLogDrawerTab;
   expanded: boolean;
+  dockedHeight?: string;
   onTabChange: (tab: RequestLogDrawerTab) => void;
   onToggleExpand: () => void;
   onClose: () => void;
@@ -457,7 +459,8 @@ export function RequestLogDrawer({
   return (
     <aside
       aria-label={t('requests.detailTitle')}
-      className={`${expanded ? 'flex-1 h-full min-h-0' : 'flex-none h-[48%] min-h-[280px] max-h-[65%]'} flex flex-col overflow-hidden rounded-lg border border-[var(--winui-card-stroke-default)] bg-fui-bg1 [box-shadow:0_-8px_24px_-6px_rgba(0,0,0,0.12)]`}
+      className={`${expanded ? 'flex-1 h-full min-h-0' : 'flex-none'} flex flex-col overflow-hidden rounded-lg border border-[var(--winui-card-stroke-default)] bg-fui-bg1 [box-shadow:0_-8px_24px_-6px_rgba(0,0,0,0.12)]`}
+      style={expanded ? undefined : { height: dockedHeight ?? 'clamp(220px, 48%, calc(100% - 140px))' }}
     >
       <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-[var(--winui-divider-stroke-default)] bg-[var(--winui-layer-fill-default)] flex-none">
         <div className="flex items-center gap-3 min-w-0">

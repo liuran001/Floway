@@ -79,10 +79,13 @@ const useStyles = makeStyles({
     },
   },
   rowSelected: {
-    backgroundColor: 'var(--colorBrandBackgroundInvertedHover)',
+    backgroundColor: 'color-mix(in srgb, var(--colorBrandBackground) 14%, transparent)',
     ':hover': {
-      backgroundColor: 'var(--colorBrandBackgroundInvertedHover)',
+      backgroundColor: 'color-mix(in srgb, var(--colorBrandBackground) 18%, transparent)',
     },
+  },
+  tdSelectedFirst: {
+    boxShadow: 'inset 3px 0 0 var(--colorBrandForeground1)',
   },
   td: {
     padding: '8px 12px',
@@ -202,7 +205,7 @@ export function RequestLogsTable({
                   )}
                   onClick={() => onSelect(record.id)}
                 >
-                  <td className={s.td}>
+                  <td className={mergeClasses(s.td, selected && s.tdSelectedFirst)}>
                     <div className="flex items-center gap-2">
                       <StatusIcon aria-hidden="true" className={s[severity]} fontSize={18} />
                       <div className="flex flex-col">

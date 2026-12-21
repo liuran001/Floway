@@ -1382,6 +1382,8 @@ const zhHansCN = {
         drawer: {
           tabOverview: '请求概览',
           tabPayload: '抓包正文',
+          expand: '放大',
+          restore: '还原',
           requestId: '请求 ID',
           startedAt: '开始时间',
           completedAt: '完成时间',

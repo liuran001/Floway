@@ -1391,6 +1391,8 @@ const en = {
         drawer: {
           tabOverview: 'Overview',
           tabPayload: 'Captured payload',
+          expand: 'Expand',
+          restore: 'Restore',
           requestId: 'Request ID',
           startedAt: 'Started',
           completedAt: 'Completed',

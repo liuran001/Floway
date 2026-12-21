@@ -174,6 +174,19 @@ describe('requests page (per-request logs)', () => {
     await waitFor(() => expect(screen.getByText('198.51.100.7')).toBeTruthy());
     expect(loaderRuns).toHaveBeenCalledTimes(1);
     expect(fetchedUrls).toEqual(['/api/request-logs/rec-1']);
+
+    // Wide-screen bottom-docked panel keeps the table visible, highlights the selected row,
+    // and supports Expand / Restore / Close without blocking row switches.
+    const table = screen.getByRole('table', { name: 'Recorded requests' });
+    const selectedRow = table.querySelector('tbody tr');
+    expect(selectedRow?.getAttribute('aria-selected')).toBe('true');
+    const expandButton = screen.getByRole('button', { name: 'Expand' });
+    fireEvent.click(expandButton);
+    expect(screen.getByRole('button', { name: 'Restore' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    expect(screen.getByRole('button', { name: 'Expand' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close request details' }));
+    expect(screen.queryByRole('complementary', { name: 'Request details' })).toBeNull();
   });
 
   it('hides upstream column and upstream filter for non-admin users and shows succeeded/failed quick tabs', async () => {
@@ -256,7 +269,7 @@ describe('requests page (per-request logs)', () => {
           response: {
             status: 200,
             headers: [['content-type', 'application/json']],
-            body: { type: 'bytes', encoding: 'utf8', data: '{"ok":true}' },
+            body: { type: 'bytes', body: { encoding: 'utf8', data: '{"ok":true}' } },
           },
         });
       }

@@ -22,6 +22,7 @@ import {
 } from '../components/requests/request-logs-toolbar';
 import { useTranslation } from '../i18n/translation';
 import type { Route } from './+types/dashboard-monitor-requests';
+import { dashboardWorkspaceHandle } from './dashboard-route-handle';
 import { requireDashboardSession } from './guards';
 import {
   MILLISECONDS_PER_DAY,
@@ -30,7 +31,7 @@ import {
   type RequestLogOperation,
   type RequestLogStats,
 } from '@floway-dev/gateway-contracts';
-import { useEntryRewrite } from '@floway-dev/web-lib';
+import { useEntryRewrite, useMediaQuery } from '@floway-dev/web-lib';
 import {
   OutcomeMessageBar,
   PageHeader,
@@ -39,6 +40,8 @@ import {
   ResourceListActions,
   useOutcomeToasts,
 } from '@floway-dev/web-ui';
+
+export const handle = dashboardWorkspaceHandle;
 
 const DEFAULT_PAGE_SIZE: RequestLogPageSize = 50;
 const HOUR_MS = 60 * 60 * 1000;
@@ -244,12 +247,17 @@ export default function DashboardMonitorRequests({ loaderData }: Route.Component
   const [loadingPage, setLoadingPage] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [sensitiveVisible, setSensitiveVisible] = useState(true);
+  const [drawerExpanded, setDrawerExpanded] = useState(false);
+  const narrow = useMediaQuery('(max-width: 900px)');
 
   const effectiveView: 'all' | 'self' = loaderData.canViewAll ? filters.view : 'self';
   const effectiveFilters = useMemo<RequestLogsFilterState>(
     () => ({ ...filters, view: effectiveView }),
     [effectiveView, filters],
   );
+
+  const bottomDocked = !narrow && selectedRecordId !== null;
+  const effectiveDrawerExpanded = bottomDocked && drawerExpanded;
 
   const updateFilters = useCallback((patch: Partial<RequestLogsFilterState>) => {
     const next = { ...effectiveFilters, ...patch };
@@ -355,7 +363,7 @@ export default function DashboardMonitorRequests({ loaderData }: Route.Component
     || effectiveFilters.statusFilter !== 'all';
 
   return (
-    <section className="dashboard-page">
+    <section className={narrow ? 'dashboard-page' : 'flex flex-col h-full min-h-0 gap-3'}>
       <PageHeader
         actions={
           <ResourceListActions
@@ -368,57 +376,64 @@ export default function DashboardMonitorRequests({ loaderData }: Route.Component
         title={t('requests.title')}
       />
 
-      {state.error && (
-        <OutcomeMessageBar onDismiss={() => setState(current => ({ ...current, error: null }))}>
-          {state.error}
-        </OutcomeMessageBar>
-      )}
+      <div className={effectiveDrawerExpanded ? 'hidden' : narrow ? 'flex flex-col gap-3 min-w-0' : 'flex-1 min-h-0 overflow-y-auto flex flex-col gap-3 min-w-0'}>
+        {state.error && (
+          <OutcomeMessageBar onDismiss={() => setState(current => ({ ...current, error: null }))}>
+            {state.error}
+          </OutcomeMessageBar>
+        )}
 
-      <Panel className={`${PANEL_STACK_CLASS} min-w-0`}>
-        <RequestLogsToolbar
-          canExport={loaderData.isAdmin || loaderData.userExportEnabled}
-          canViewAll={loaderData.canViewAll}
-          exporting={exporting}
-          facets={state.facets}
-          filters={effectiveFilters}
-          isAdmin={loaderData.isAdmin}
-          onChange={updateFilters}
-          onExport={() => void handleExport()}
-          onReset={resetFilters}
-          onToggleSensitive={() => setSensitiveVisible(value => !value)}
-          sensitiveVisible={sensitiveVisible}
-        />
+        <Panel className={`${PANEL_STACK_CLASS} min-w-0 flex-none`}>
+          <RequestLogsToolbar
+            canExport={loaderData.isAdmin || loaderData.userExportEnabled}
+            canViewAll={loaderData.canViewAll}
+            exporting={exporting}
+            facets={state.facets}
+            filters={effectiveFilters}
+            isAdmin={loaderData.isAdmin}
+            onChange={updateFilters}
+            onExport={() => void handleExport()}
+            onReset={resetFilters}
+            onToggleSensitive={() => setSensitiveVisible(value => !value)}
+            sensitiveVisible={sensitiveVisible}
+          />
 
-        <RequestLogsStatsBar
-          loading={refreshing}
-          sensitiveVisible={sensitiveVisible}
-          stats={state.stats}
-        />
-      </Panel>
+          <RequestLogsStatsBar
+            loading={refreshing}
+            sensitiveVisible={sensitiveVisible}
+            stats={state.stats}
+          />
+        </Panel>
 
-      <Panel className="!block overflow-hidden min-w-0" padding="flush">
-        <RequestLogsTable
-          hasActiveFilters={hasActiveFilters}
-          hasMore={state.hasMore}
-          loadingPage={loadingPage}
-          onOpenPayload={id => selectRecord(id, 'payload')}
-          onPageChange={handlePageChange}
-          onPageSizeChange={handlePageSizeChange}
-          onSelect={id => selectRecord(id, 'overview')}
-          page={state.page}
-          pageSize={state.pageSize}
-          records={state.records}
-          selectedId={selectedRecordId}
-          sensitiveVisible={sensitiveVisible}
-          showUpstreamColumn={loaderData.isAdmin}
-          showUserColumn={effectiveView === 'all' && loaderData.canViewAll}
-          totalCount={state.stats?.totalRequests ?? null}
-        />
-      </Panel>
+        <Panel className="!block overflow-hidden min-w-0 flex-none" padding="flush">
+          <RequestLogsTable
+            hasActiveFilters={hasActiveFilters}
+            hasMore={state.hasMore}
+            loadingPage={loadingPage}
+            onOpenPayload={id => selectRecord(id, 'payload')}
+            onPageChange={handlePageChange}
+            onPageSizeChange={handlePageSizeChange}
+            onSelect={id => selectRecord(id, 'overview')}
+            page={state.page}
+            pageSize={state.pageSize}
+            records={state.records}
+            selectedId={selectedRecordId}
+            sensitiveVisible={sensitiveVisible}
+            showUpstreamColumn={loaderData.isAdmin}
+            showUserColumn={effectiveView === 'all' && loaderData.canViewAll}
+            totalCount={state.stats?.totalRequests ?? null}
+          />
+        </Panel>
+      </div>
 
       <RequestLogDrawer
-        onClose={() => selectRecord(null)}
+        expanded={effectiveDrawerExpanded}
+        onClose={() => {
+          setDrawerExpanded(false);
+          selectRecord(null);
+        }}
         onTabChange={nextTab => selectRecord(selectedRecordId, nextTab)}
+        onToggleExpand={() => setDrawerExpanded(value => !value)}
         recordId={selectedRecordId}
         tab={drawerTab}
       />

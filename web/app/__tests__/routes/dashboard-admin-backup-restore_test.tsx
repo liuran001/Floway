@@ -7,25 +7,35 @@ import DashboardAdminBackupRestore from '../../src/routes/dashboard-admin-backup
 import { OutcomeToastProvider } from '@floway-dev/web-ui';
 import { renderInApp } from '@floway-dev/web-winui/testing';
 
+const data = {
+  users: [{ id: 1 }],
+  oauthIdentities: [],
+  userTotp: [],
+  userRecoveryCodes: [],
+  userPasskeys: [],
+  userPreferences: [],
+  groups: [],
+  accessRecords: [],
+  apiKeys: [],
+  upstreams: [],
+  proxies: [],
+  usage: [],
+  searchUsage: [],
+  upstreamMetrics: [],
+  performanceIncluded: false,
+  searchConfig: null,
+  siteSettings: {
+    siteName: null,
+    announcement: 'Maintenance on Sunday',
+    requestLogs: { retentionDays: 30, recordIp: false, userMaxRangeDays: 7, userExportEnabled: true },
+  },
+  clientSettings: [],
+};
+
 const validBackup = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   version: BACKUP_FILE_VERSION,
   exportedAt: '2026-07-28T00:00:00.000Z',
-  data: {
-    users: [{ id: 1 }],
-    userPreferences: [],
-    groups: [],
-    accessRecords: [],
-    apiKeys: [],
-    upstreams: [],
-    proxies: [],
-    usage: [],
-    searchUsage: [],
-    upstreamMetrics: [],
-    performanceIncluded: false,
-    searchConfig: null,
-    siteSettings: { siteName: null },
-    clientSettings: [],
-  },
+  data,
   ...overrides,
 });
 
@@ -65,33 +75,16 @@ describe('backup and restore operation surfaces', () => {
       expected: String(BACKUP_FILE_VERSION),
     }))).toBeTruthy();
 
-    selectBackupFile(validBackup({
-      data: {
-        users: [],
-        userPreferences: [],
-        groups: [],
-        accessRecords: [],
-        apiKeys: [],
-        upstreams: [],
-        proxies: [],
-        usage: [],
-        searchUsage: [],
-        upstreamMetrics: [],
-        performance: [],
-        performanceIncluded: false,
-        searchConfig: null,
-        siteSettings: { siteName: null },
-        clientSettings: [],
-      },
-    }));
+    selectBackupFile(validBackup({ data: { ...data, performance: [] } }));
     expect(await screen.findByText(i18n.t('backupRestore.import.errorInvalidStructure'))).toBeTruthy();
     expect(screen.getByText('data.performance')).toBeTruthy();
   });
 
-  it('reveals summary, 8-counter preview, flush warning, and import CTA once a valid backup is loaded', async () => {
+  it('reveals summary, 9-counter preview, flush warning, and import CTA once a valid backup is loaded', async () => {
     const fetch = vi.fn(async () => Response.json({
       imported: {
         users: 1,
+        oauthIdentities: 0,
         apiKeys: 0,
         upstreams: 0,
         proxies: 0,
@@ -108,7 +101,7 @@ describe('backup and restore operation surfaces', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: i18n.t('backupRestore.import.button') })).toBeTruthy());
     expect(screen.getByText(/floway-export-2026-07-28\.json/)).toBeTruthy();
-    expect(document.querySelectorAll('dl dt')).toHaveLength(8);
+    expect(document.querySelectorAll('dl dt')).toHaveLength(9);
     expect(screen.queryByText(i18n.t('backupRestore.import.replaceWarning'))).toBeNull();
 
     fireEvent.click(screen.getByRole('checkbox', { name: i18n.t('backupRestore.import.replace') }));

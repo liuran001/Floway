@@ -19,7 +19,11 @@ const data = {
   upstreamMetrics: [],
   performanceIncluded: false,
   searchConfig: null,
-  siteSettings: { siteName: null },
+  siteSettings: {
+    siteName: null,
+    announcement: 'Maintenance on Sunday',
+    requestLogs: { retentionDays: 30, recordIp: false, userMaxRangeDays: 7, userExportEnabled: true },
+  },
   clientSettings: [],
 };
 
@@ -41,6 +45,16 @@ describe('backup file validation', () => {
       kind: 'unsupportedVersion',
       found: BACKUP_FILE_VERSION - 1,
       expected: BACKUP_FILE_VERSION,
+    });
+  });
+
+  it('accepts what the gateway exports, and site settings that state only a name', () => {
+    expect(parseBackupFile(backup()).ok).toBe(true);
+    expect(parseBackupFile(backup({ data: { ...data, siteSettings: { siteName: 'Example' } } })).ok).toBe(true);
+    expect(parseBackupFile(backup({ data: { ...data, siteSettings: { ...data.siteSettings, typo: 1 } } }))).toEqual({
+      ok: false,
+      kind: 'invalidStructure',
+      details: 'data.siteSettings',
     });
   });
 

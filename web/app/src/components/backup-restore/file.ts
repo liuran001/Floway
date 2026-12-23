@@ -3,9 +3,15 @@ import { z } from 'zod';
 
 import type { api } from '../../api/client';
 
+type ExportedBackup = InferResponseType<typeof api.api.export.$get, 200>;
+
 // Annotated with the gateway's own literal so a bump there fails this
 // assignment instead of silently rejecting every backup the deployment writes.
-export const BACKUP_FILE_VERSION: InferResponseType<typeof api.api.export.$get, 200>['version'] = 39;
+export const BACKUP_FILE_VERSION: ExportedBackup['version'] = 39;
+
+// The objects below are strict, so a field that the gateway starts to export
+// has to be named here too, or the page refuses every backup it downloads.
+type ExportedFields<T> = Record<keyof T, z.ZodType>;
 
 const backupFileSchema = z.object({
   version: z.literal(BACKUP_FILE_VERSION),
@@ -28,9 +34,13 @@ const backupFileSchema = z.object({
     performance: z.array(z.unknown()).exactOptional(),
     performanceIncluded: z.boolean(),
     searchConfig: z.unknown(),
-    siteSettings: z.object({ siteName: z.string().nullable() }).strict(),
+    siteSettings: z.object({
+      siteName: z.string().nullable(),
+      announcement: z.string().nullish(),
+      requestLogs: z.unknown().optional(),
+    } satisfies ExportedFields<ExportedBackup['data']['siteSettings']>).strict(),
     clientSettings: z.array(z.unknown()),
-  }).strict().superRefine((data, ctx) => {
+  } satisfies ExportedFields<ExportedBackup['data']>).strict().superRefine((data, ctx) => {
     if (data.performanceIncluded !== (data.performance !== undefined)) {
       ctx.addIssue({
         code: 'custom',

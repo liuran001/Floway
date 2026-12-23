@@ -9,7 +9,6 @@ const zhHansCN = {
     app: {
       title: 'Floway',
       documentTitle: '{{title}} | {{siteName}}',
-      consoleTitle: '控制台',
       navigation: {
         label: '控制台导航',
         open: '打开导航',
@@ -1327,8 +1326,6 @@ const zhHansCN = {
       selectPrompt: '选择一条请求以查看详情',
       detailTitle: '请求详情',
       closeDetails: '关闭请求详情',
-      noKeys: '没有启用请求记录的 API 密钥',
-      noKeysDescription: '在 API 密钥中启用请求记录后，即可在此查看请求。',
       apiKeysLink: 'API 密钥',
       requestBody: '请求体',
       responseBody: '响应体',
@@ -1430,8 +1427,6 @@ const zhHansCN = {
           exportNdjson: '导出 NDJSON',
           hideSensitive: '隐藏敏感信息',
           showSensitive: '显示敏感信息',
-          loadMore: '加载更多',
-          loadingMore: '加载中…',
         },
         columns: {
           time: '时间与状态',
@@ -1448,7 +1443,6 @@ const zhHansCN = {
           stream: '流式',
           deletedKey: '已删除',
           hasDump: '正文',
-          translated: '已转译',
         },
         outcomes: {
           ok: '成功',
@@ -1481,7 +1475,6 @@ const zhHansCN = {
           completedAt: '完成时间',
           user: '用户',
           apiKey: 'API 密钥',
-          endpoint: '端点路径',
           operation: '操作类型',
           requestedModel: '请求模型',
           resolvedModel: '命中模型',
@@ -1492,7 +1485,6 @@ const zhHansCN = {
           modeBuffered: '非流式',
           duration: '总耗时',
           ttft: '首字延迟 (TTFT)',
-          tpot: '单 Token 耗时 (TPOT)',
           speed: '生成速度',
           tokensSection: 'Token 与计费明细',
           metricCol: '计费项',
@@ -1500,7 +1492,6 @@ const zhHansCN = {
           unitPriceCol: '单价',
           subtotalCol: '小计',
           totalCost: '总费用',
-          serviceTier: '服务等级',
           unpriced: '未定价',
           adminSection: '管理员诊断信息',
           clientIp: '客户端 IP',

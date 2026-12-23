@@ -10,7 +10,6 @@ const en = {
     app: {
       title: 'Floway',
       documentTitle: '{{title}} | {{siteName}}',
-      consoleTitle: 'Dashboard',
       navigation: {
         label: 'Dashboard navigation',
         open: 'Open navigation',
@@ -1336,8 +1335,6 @@ const en = {
       selectPrompt: 'Select a request to inspect its details',
       detailTitle: 'Request details',
       closeDetails: 'Close request details',
-      noKeys: 'No API keys have request logging enabled',
-      noKeysDescription: 'Enable request logging on an API key to start recording requests.',
       apiKeysLink: 'API keys',
       requestBody: 'Request body',
       responseBody: 'Response body',
@@ -1439,8 +1436,6 @@ const en = {
           exportNdjson: 'Export NDJSON',
           hideSensitive: 'Mask sensitive info',
           showSensitive: 'Show sensitive info',
-          loadMore: 'Load more',
-          loadingMore: 'Loading…',
         },
         columns: {
           time: 'Time & status',
@@ -1457,7 +1452,6 @@ const en = {
           stream: 'Stream',
           deletedKey: 'Deleted',
           hasDump: 'Body',
-          translated: 'Translated',
         },
         outcomes: {
           ok: 'Success',
@@ -1490,7 +1484,6 @@ const en = {
           completedAt: 'Completed',
           user: 'User',
           apiKey: 'API key',
-          endpoint: 'Endpoint',
           operation: 'Operation',
           requestedModel: 'Requested model',
           resolvedModel: 'Resolved model',
@@ -1501,7 +1494,6 @@ const en = {
           modeBuffered: 'Non-streaming',
           duration: 'Duration',
           ttft: 'Time to first token',
-          tpot: 'Time per output token',
           speed: 'Output speed',
           tokensSection: 'Tokens & billing breakdown',
           metricCol: 'Metric',
@@ -1509,7 +1501,6 @@ const en = {
           unitPriceCol: 'Unit price',
           subtotalCol: 'Cost',
           totalCost: 'Total cost',
-          serviceTier: 'Service tier',
           unpriced: 'Unpriced',
           adminSection: 'Administrator diagnostics',
           clientIp: 'Client IP',

@@ -5,6 +5,8 @@ import type { ProxyRecord, BackoffRow } from '../api/types';
 import { ProxyDialog } from '../components/proxy/dialog';
 import { ProxyList } from '../components/proxy/list';
 import { useTranslation } from '../i18n/translation';
+import { loadPage } from '../page-data';
+import { usePageData, useSeededState } from '../use-page-data';
 import type { Route } from './+types/dashboard-providers-proxy';
 import { requireDashboardAdmin } from './guards';
 import { ConfirmDialog, PageHeader, EmptyStateLine, OutcomeMessageBar, useOutcomeToasts, Panel, ResourceListActions, ResourceListPanel, useDialogInvocation, useRefresh } from '@floway-dev/web-ui';
@@ -29,19 +31,20 @@ const loadPageData = async (): Promise<LoaderData> => {
   };
 };
 
-export async function clientLoader(): Promise<LoaderData> {
+export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
   await requireDashboardAdmin();
-  return await loadPageData();
+  return await loadPage(request, loadPageData);
 }
 
 export default function DashboardProvidersProxy({ loaderData }: Route.ComponentProps) {
+  const pageData = usePageData(loaderData);
   const { t } = useTranslation();
   const toasts = useOutcomeToasts();
 
-  const [proxies, setProxies] = useState(loaderData.proxies);
-  const [loadError, setLoadError] = useState(loaderData.error);
+  const [proxies, setProxies] = useSeededState(pageData.proxies);
+  const [loadError, setLoadError] = useSeededState(pageData.error);
 
-  const [backoffs, setBackoffs] = useState(loaderData.backoffs);
+  const [backoffs, setBackoffs] = useSeededState(pageData.backoffs);
   const editorDialog = useDialogInvocation<ProxyRecord | null>();
   const deleteDialog = useDialogInvocation<ProxyRecord>();
   const [mutating, setMutating] = useState(false);
@@ -64,7 +67,7 @@ export default function DashboardProvidersProxy({ loaderData }: Route.ComponentP
     if (proxiesRes.data) setProxies(proxiesRes.data);
     if (backoffsRes.data) setBackoffs(backoffsRes.data);
     setLoadError(proxiesRes.error?.message ?? backoffsRes.error?.message ?? null);
-  }, []);
+  }, [setBackoffs, setLoadError, setProxies]);
 
   const { refresh, refreshing } = useRefresh(refreshProxies);
 

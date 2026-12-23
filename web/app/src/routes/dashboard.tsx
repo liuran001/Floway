@@ -10,11 +10,15 @@ import {
 } from 'react-router';
 
 import type { AuthUser } from '../api/auth';
+import { getSessionToken } from '../auth/session';
 import { FlowayLogo } from '../components/logo';
 import { pageFrameTransitionClass, usePageFrames } from '../components/page-frames';
 import { Sidebar } from '../components/sidebar/nav';
+import { visiblePages } from '../components/sidebar/pages';
 import { useTranslation } from '../i18n/translation';
+import { forgetPages } from '../page-data';
 import { preloadPagesWhenIdle } from '../page-files';
+import { keepPagesReady, prefetchPointedLinks } from '../page-prefetch';
 import { ensureWebPluginsSynced } from '../plugins/loader';
 import '../upstreams';
 import { useAuthStore } from '../stores/auth-store';
@@ -96,19 +100,29 @@ const isSameAccount = (left: AuthUser, right: AuthUser): boolean =>
   && left.canViewPermissions === right.canViewPermissions
   && left.canViewUpstreams === right.canViewUpstreams;
 
-export async function clientLoader({ request }: Pick<Route.ClientLoaderArgs, 'request'>) {
+// The page went ahead with the remembered account. If the gateway answers for
+// another, or for other rights, nothing on it can be trusted to be this one's.
+// An account that is gone has left the store by then, and with it the page.
+const startOverIfChanged = async (remembered: AuthUser, confirmation: Promise<AuthUser | null>): Promise<void> => {
+  const confirmed = await confirmation;
+  if (confirmed === null || isSameAccount(remembered, confirmed)) return;
+  forgetPages();
+  window.location.reload();
+};
+
+export async function clientLoader() {
   requireDashboardSession();
   const pluginsPromise = ensureWebPluginsSynced();
-  const remembered = useAuthStore.getState().session?.user;
-  const user = await useAuthStore.getState().refresh();
+  const remembered = useAuthStore.getState().session;
+  const confirmation = useAuthStore.getState().refresh();
+  if (remembered?.token === getSessionToken()) {
+    void startOverIfChanged(remembered.user, confirmation);
+    await pluginsPromise;
+    return null;
+  }
+  const user = await confirmation;
   if (user) {
     await pluginsPromise;
-    // The page's own loader went ahead with the remembered account. If the
-    // gateway answers for another, or for other rights, it has to run again.
-    if (remembered && !isSameAccount(remembered, user)) {
-      const { pathname, search } = new URL(request.url);
-      throw redirect(pathname + search);
-    }
     return null;
   }
   pluginsPromise.catch(() => {});
@@ -133,6 +147,8 @@ function DashboardShell({ user }: { user: AuthUser }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readStoredSidebarCollapsed);
   const [headerHost, setHeaderHost] = useState<HTMLDivElement | null>(null);
   useEffect(() => preloadPagesWhenIdle(), []);
+  useEffect(() => keepPagesReady(visiblePages(user).map(page => page.to)), [user]);
+  useEffect(prefetchPointedLinks, []);
   const toggleSidebarCollapsed = () => {
     setSidebarCollapsed(current => {
       const next = !current;

@@ -31,6 +31,8 @@ import {
 } from '../components/playground/request';
 import { streamPlaygroundText } from '../components/playground/stream';
 import { useTranslation } from '../i18n/translation';
+import { loadPage } from '../page-data';
+import { usePageData, useSeededState } from '../use-page-data';
 import type { Route } from './+types/dashboard-playground';
 import { dashboardWorkspaceHandle } from './dashboard-route-handle';
 import { requireDashboardSession } from './guards';
@@ -92,8 +94,7 @@ const reachedPaint = (color: string) => ({ color: takenBack(color), [ICON]: { co
 // the operator to create a key.
 interface LoaderData { keys: ApiKey[] | null; models: ControlPlaneModel[] | null; error: string | null }
 
-export async function clientLoader(): Promise<LoaderData> {
-  requireDashboardSession();
+const loadPageData = async (): Promise<LoaderData> => {
   const [keys, models] = await Promise.all([
     callApi(() => api.api.keys.$get()),
     callApi(() => api.api.models.$get({ query: {} })),
@@ -103,6 +104,11 @@ export async function clientLoader(): Promise<LoaderData> {
     models: models.data?.data ?? null,
     error: keys.error?.message ?? models.error?.message ?? null,
   };
+};
+
+export async function clientLoader({ request }: Pick<Route.ClientLoaderArgs, 'request'>): Promise<LoaderData> {
+  requireDashboardSession();
+  return await loadPage(request, loadPageData);
 }
 
 const useStyles = makeStyles({
@@ -293,7 +299,8 @@ const PlaygroundMessageRow = memo(function PlaygroundMessageRow({
   );
 });
 
-export default function DashboardPlayground({ loaderData }: Route.ComponentProps) {
+export default function DashboardPlayground({ loaderData: shownData }: Route.ComponentProps) {
+  const loaderData = usePageData(shownData);
   const { t } = useTranslation();
   const s = useStyles();
   const sortedKeys = useMemo(
@@ -313,7 +320,7 @@ export default function DashboardPlayground({ loaderData }: Route.ComponentProps
   const [imageUrl, setImageUrl] = useState('');
   const [showImage, setShowImage] = useState(false);
   const [sending, setSending] = useState(false);
-  const [loadError, setLoadError] = useState(loaderData.error);
+  const [loadError, setLoadError] = useSeededState(loaderData.error);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [customDraft, setCustomDraft] = useState('{}');
   const [customError, setCustomError] = useState<string | null>(null);

@@ -5,6 +5,7 @@ import { useLocation, useNavigation, useSearchParams } from 'react-router';
 import { api, callApi } from '../../api/client';
 import type { AccessRecord } from '../../api/types';
 import { useTranslation } from '../../i18n/translation';
+import { useSeededState } from '../../use-page-data';
 import { loadPermissionsData, type PermissionsData } from './data';
 import { permissionSearchText, selectPermissionRules } from './effective';
 import { normalizeFilters } from './filters';
@@ -23,8 +24,8 @@ const PAGE_SIZE = 20;
 export function PermissionsWorkspace({ admin, initial }: { admin: boolean; initial: PermissionsData }) {
   const { t, i18n } = useTranslation();
   const toasts = useOutcomeToasts();
-  const [data, setData] = useState(initial);
-  const [error, setError] = useState(initial.error);
+  const [data, setData] = useSeededState(initial);
+  const [error, setError] = useSeededState(initial.error);
   const [reordering, setReordering] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [scopeEditorState, setScopeEditorState] = useState({ revision: 0, invalidScope: false });
@@ -141,7 +142,7 @@ export function PermissionsWorkspace({ admin, initial }: { admin: boolean; initi
       },
     });
     setReordering(false);
-  }, []);
+  }, [setData]);
   const rejectReorder = async (error: unknown) => {
     await refresh();
     setError(error instanceof Error ? error.message : String(error));

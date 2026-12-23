@@ -5,6 +5,7 @@ import type { UpstreamRecord } from '../api/types';
 import { loadEditorAux } from '../components/upstream-editor/data';
 import { UpstreamEditorPage } from '../components/upstream-editor/page';
 import { i18n } from '../i18n';
+import { loadPage, BLANK_FORM_MS } from '../page-data';
 import {
   ensureUpstreamKindCreatable,
   preloadUpstreamKindEditor,
@@ -43,10 +44,9 @@ const copyableRecord = (source: UpstreamRecord, name: string, hue: number): Upst
   return upstreamWebRegistry.get(source.kind).cloneForCopy(source, base) as UpstreamRecord;
 };
 
-export async function clientLoader({ params }: Route.ClientLoaderArgs) {
-  await requireDashboardAdmin();
+const loadPageData = async (id: string) => {
   const [sourceResult, aux, upstreamsResult] = await Promise.all([
-    callApi(() => api.api.upstreams[':id'].$get({ param: { id: params.id } })),
+    callApi(() => api.api.upstreams[':id'].$get({ param: { id } })),
     loadEditorAux(),
     callApi(() => api.api.upstreams.$get()),
   ]);
@@ -79,6 +79,11 @@ export async function clientLoader({ params }: Route.ClientLoaderArgs) {
     record,
     discovered: null,
   };
+};
+
+export async function clientLoader({ params, request }: Pick<Route.ClientLoaderArgs, 'params' | 'request'>) {
+  await requireDashboardAdmin();
+  return await loadPage(request, () => loadPageData(params.id), { settledWithinMs: BLANK_FORM_MS });
 }
 
 export const shouldRevalidate = revalidateOnPathnameChange;

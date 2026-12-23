@@ -21,14 +21,15 @@ describe('who search settings open for', () => {
   it('redirects an operator away before calling an admin endpoint', async () => {
     const user = { id: 2, username: 'operator', isAdmin: false, canViewPermissions: true, canViewUpstreams: true, preferences: { ...defaultUserPreferences } };
     useAuthStore.getState().primeFromLogin({ token: 'operator-session', user });
-    const fetch = vi.fn();
+    const fetch = vi.fn(async (_input: RequestInfo | URL) => Response.json({ user, viaApiKey: false, apiKey: null }));
     vi.stubGlobal('fetch', fetch);
 
-    const thrown = await clientLoader().then(() => null, (caught: unknown) => caught);
+    const thrown = await clientLoader({ request: new Request('http://localhost/dashboard/providers/search') }).then(() => null, (caught: unknown) => caught);
     expect(thrown).toBeInstanceOf(Response);
     expect((thrown as Response).status).toBe(302);
     expect((thrown as Response).headers.get('location')).toBe('/dashboard/services/api-keys');
-    expect(fetch).not.toHaveBeenCalled();
+    // Only whether the remembered account is still not an administrator.
+    expect(fetch.mock.calls.map(([input]) => input)).toEqual(['/auth/me']);
   });
 });
 

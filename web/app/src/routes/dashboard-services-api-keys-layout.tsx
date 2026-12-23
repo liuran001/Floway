@@ -1,21 +1,29 @@
+import { useLayoutEffect } from 'react';
 import { Outlet } from 'react-router';
 
-import { loadApiKeysSection, type ApiKeysSectionData } from '../components/api-keys/data-store';
+import { API_KEYS_ROOT, fetchApiKeysSection, useApiKeysDataStore, type ApiKeysSectionData } from '../components/api-keys/data-store';
+import { loadPage } from '../page-data';
+import { usePageData } from '../use-page-data';
+import type { Route } from './+types/dashboard-services-api-keys-layout';
 import { dashboardSubpageHandle } from './dashboard-route-handle';
 import { requireDashboardSession } from './guards';
 import { revalidateOutsideSection } from './revalidation';
 
-const API_KEYS_ROOT = '/dashboard/services/api-keys';
-
 export const handle = dashboardSubpageHandle(API_KEYS_ROOT);
 
-export async function clientLoader(): Promise<ApiKeysSectionData> {
+export async function clientLoader({ request }: Pick<Route.ClientLoaderArgs, 'request'>): Promise<ApiKeysSectionData> {
   requireDashboardSession();
-  return await loadApiKeysSection();
+  const section = await loadPage(request, fetchApiKeysSection, { key: API_KEYS_ROOT });
+  useApiKeysDataStore.getState().enterSection(section);
+  return section;
 }
 
 export const shouldRevalidate = revalidateOutsideSection(API_KEYS_ROOT);
 
-export default function DashboardServicesApiKeysLayout() {
+export default function DashboardServicesApiKeysLayout({ loaderData }: Route.ComponentProps) {
+  const section = usePageData(loaderData);
+  useLayoutEffect(() => {
+    if (section !== loaderData) useApiKeysDataStore.getState().setSnapshot(section);
+  }, [loaderData, section]);
   return <Outlet />;
 }

@@ -6,6 +6,8 @@ import { mapResult, mergeResults } from '../../api/partial-results';
 import type { ApiKey, ControlPlaneModel, UpstreamOption } from '../../api/types';
 import { sortApiKeysByName } from '@floway-dev/gateway-contracts';
 
+export const API_KEYS_ROOT = '/dashboard/services/api-keys';
+
 export interface ApiKeysSectionData {
   keys: ApiKey[] | null;
   upstreams: UpstreamOption[] | null;
@@ -36,6 +38,7 @@ const emptyPickerState: ApiKeyPickerState = {
 
 interface ApiKeysDataStore extends ApiKeysSectionData, ApiKeyPickerState {
   setSnapshot: (snapshot: ApiKeysSectionData) => void;
+  enterSection: (snapshot: ApiKeysSectionData) => void;
   setKeys: (keys: ApiKey[] | null) => void;
   setError: (error: string | null) => void;
   upsertKeyLocal: (key: ApiKey) => void;
@@ -51,8 +54,8 @@ interface ApiKeysDataStore extends ApiKeysSectionData, ApiKeyPickerState {
 // state across the list and detail subpages. Drilling into a key, switching
 // between keys, or returning to the list never re-fetches and keeps the
 // switcher's filter and scroll intact; leaving the API Keys section and
-// entering again triggers loadApiKeysSection(), which refreshes the data and
-// clears the switcher state.
+// entering again runs the layout route's loader, which calls enterSection() with
+// the section's data and so clears the switcher state.
 export const useApiKeysDataStore = create<ApiKeysDataStore>(set => ({
   ...emptySectionData,
   ...emptyPickerState,
@@ -60,6 +63,7 @@ export const useApiKeysDataStore = create<ApiKeysDataStore>(set => ({
     ...snapshot,
     keys: snapshot.keys ? sortApiKeysByName(snapshot.keys) : null,
   }),
+  enterSection: snapshot => set({ ...snapshot, ...emptyPickerState }),
   setKeys: keys => set({ keys: keys ? sortApiKeysByName(keys) : null }),
   setError: error => set({ error }),
   upsertKeyLocal: key => set(state => {
@@ -91,8 +95,7 @@ const unloadedSectionValues: Pick<ApiKeysSectionData, 'keys' | 'upstreams' | 'mo
   clientSettings: null,
 };
 
-export const loadApiKeysSection = async (): Promise<ApiKeysSectionData> => {
-  useApiKeysDataStore.getState().resetPicker();
+export const fetchApiKeysSection = async (): Promise<ApiKeysSectionData> => {
   const [keysRes, upstreamsRes, modelsRes, clientSettingsRes] = await Promise.all([
     callApi(() => api.api.keys.$get()),
     callApi(() => api.api['upstream-options'].$get({ query: { view: 'key' } })),
@@ -105,13 +108,11 @@ export const loadApiKeysSection = async (): Promise<ApiKeysSectionData> => {
     models: mapResult(modelsRes, body => body.data),
     clientSettings: clientSettingsRes,
   });
-  const snapshot: ApiKeysSectionData = {
+  return {
     ...values,
     keys: values.keys ? sortApiKeysByName(values.keys) : null,
     error,
   };
-  useApiKeysDataStore.getState().setSnapshot(snapshot);
-  return snapshot;
 };
 
 export const reloadApiKeys = async (): Promise<{ data: ApiKey[]; error: null } | { data: null; error: string }> => {

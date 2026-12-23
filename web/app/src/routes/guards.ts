@@ -15,9 +15,9 @@ export const requireDashboardSession = (): void => {
 };
 
 // For a loader that reads the account itself -- which view it may ask for, what
-// it may group by. The layout route confirms the same session in parallel, runs
-// the loaders again if the account has changed, and puts it in the outlet context, so a component takes the user from there
-// rather than from its own loader.
+// it may group by. The layout route confirms the same session in parallel,
+// starts over if the account has changed, and puts it in the outlet context, so
+// a component takes the user from there rather than from its own loader.
 export const requireDashboardUser = async (): Promise<AuthUser> => {
   requireDashboardSession();
   const user = await useAuthStore.getState().initialize();

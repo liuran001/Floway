@@ -19,6 +19,8 @@ import {
 } from '@fluentui/react-icons';
 import type { FluentIcon } from '@fluentui/react-icons';
 
+import type { AuthUser } from '../../api/auth';
+
 export interface DashboardPage {
   to: string;
   labelKey: string;
@@ -97,3 +99,16 @@ export const accountPage: DashboardPage = {
 };
 
 export const dashboardPages: DashboardPage[] = [...navGroups.flatMap(group => group.items), accountPage];
+
+export const visibleNavGroups = (user: AuthUser): NavGroup[] => navGroups
+  .filter(group => !group.adminOnly || user.isAdmin)
+  .map(group => ({
+    ...group,
+    items: group.items.filter(item => (!item.adminOnly || user.isAdmin)
+      && (!item.permissions || user.canViewPermissions)
+      && (!item.upstreams || user.canViewUpstreams)),
+  }))
+  .filter(group => group.items.length > 0);
+
+/** The pages the sidebar offers this user. */
+export const visiblePages = (user: AuthUser): DashboardPage[] => [...visibleNavGroups(user).flatMap(group => group.items), accountPage];

@@ -14,8 +14,10 @@ import { ClientSettingsSection } from '../components/client-settings/section';
 import { ClientSettingsSectionHeader } from '../components/client-settings/section-header';
 import { setLanguage } from '../i18n';
 import { useTranslation } from '../i18n/translation';
+import { loadPage } from '../page-data';
 import { useAuthStore } from '../stores/auth-store';
 import { useUserPreferences } from '../stores/use-preferences';
+import { restartOnNewerData } from '../use-page-data';
 import type { Route } from './+types/dashboard-settings';
 import { requireDashboardSession } from './guards';
 import { resolveClientSettings, type UserPreferences } from '@floway-dev/gateway-contracts';
@@ -38,8 +40,7 @@ interface LoaderData {
   codexPreview?: CodexModelsPreview | undefined;
 }
 
-export async function clientLoader(): Promise<LoaderData> {
-  requireDashboardSession();
+const loadPageData = async (): Promise<LoaderData> => {
   const [result, modelsResult] = await Promise.all([
     getClientSettings(),
     callApi(() => api.api.models.$get({ query: {} })),
@@ -47,6 +48,11 @@ export async function clientLoader(): Promise<LoaderData> {
   return result.error
     ? { clientSettings: null, clientSettingsError: result.error.message, codexPreview: codexPreviewFromModelsResult(modelsResult) }
     : { clientSettings: result.data, clientSettingsError: null, codexPreview: codexPreviewFromModelsResult(modelsResult) };
+};
+
+export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
+  requireDashboardSession();
+  return await loadPage(request, loadPageData, { stored: true });
 }
 
 const passwordSchema = z
@@ -91,7 +97,9 @@ export async function clientAction({
   return { ok: true };
 }
 
-export default function DashboardSettings({ loaderData }: Route.ComponentProps) {
+export default restartOnNewerData(DashboardSettings);
+
+function DashboardSettings({ loaderData }: Route.ComponentProps) {
   const { t } = useTranslation();
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [securityOpen, setSecurityOpen] = useState(false);

@@ -21,12 +21,15 @@ import { UpstreamSignals } from '../components/upstreams/signals';
 import { UpstreamBadge } from '../components/upstreams/upstream-kind-badge';
 import { createUsageOverviewLoader } from '../components/usage/data';
 import { useTranslation } from '../i18n/translation';
+import { loadPage } from '../page-data';
+import { keepPagesReady } from '../page-prefetch';
 import {
   ensureUpstreamKindsResolved,
   localizedUpstreamKindLabel,
   useCreatableUpstreamRegistrations,
   useUpstreamWebRegistration,
 } from '../upstreams';
+import { usePageData, useSeededState } from '../use-page-data';
 import type { Route } from './+types/dashboard-providers-upstreams';
 import { useDashboardOutletContext } from './dashboard-context';
 import { dashboardSubpageHandle } from './dashboard-route-handle';
@@ -178,9 +181,9 @@ const loadPageData = async (signal?: AbortSignal): Promise<LoaderData> => {
 
 export const handle = dashboardSubpageHandle('/dashboard/providers/upstreams');
 
-export async function clientLoader(): Promise<LoaderData> {
+export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
   await requireDashboardUser();
-  return await loadPageData();
+  return await loadPage(request, loadPageData);
 }
 
 // The page strips the missing-upstream flag from the search after announcing
@@ -204,7 +207,7 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
   const toasts = useOutcomeToasts();
   // Seeded from the loader, then owned by the page: every refresh and every
   // optimistic mutation writes here, so the loader payload is only first paint.
-  const [data, setData] = useState(loaderData);
+  const [data, setData] = useSeededState(usePageData(loaderData));
   // What an operator's own action reported, kept apart from what the fetch
   // reports: they are retired by different events, and a refresh that shares
   // the slot silently takes the other one with it.
@@ -251,6 +254,9 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
     return () => handle.settle();
   }, [mutationKind, t, toasts]);
 
+  const editorPaths = data.upstreams?.filter(record => user.isAdmin || record.view || record.editLevel !== 'off').map(upstreamEditorPath).join('\n') ?? '';
+  useEffect(() => editorPaths === '' ? undefined : keepPagesReady(editorPaths.split('\n')), [editorPaths]);
+
   const { cancel, poll, refresh: reload, refreshing } = useRefresh(useCallback(async (signal: AbortSignal) => {
     const requested = queryRef.current;
     const [next, readings] = await Promise.all([
@@ -274,7 +280,7 @@ export default function DashboardProvidersUpstreams({ loaderData }: Route.Compon
       setMetrics(readings.data);
     }
     loadedQueryRef.current = requested;
-  }, [loadUsageOverview]));
+  }, [loadUsageOverview, setData]));
 
   const reorderBusy = mutation !== null || refreshing;
   const surfaceBusy = refreshing;

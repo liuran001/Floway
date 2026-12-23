@@ -19,7 +19,7 @@ const routes: Record<string, ManifestRoute> = Object.fromEntries([
   route('key', 'keys', ':keyId', ['/assets/charts.js']),
   route('missing', 'shell', '*'),
 ].map(entry => [entry.id, entry]));
-const table = pageFilesOf(routes, { 'en': '/assets/en.js', 'zh-Hans': '/assets/zh.js' }, new Set(['/assets/root.js', '/assets/react.js']));
+const table = pageFilesOf(routes, { 'en': '/assets/en.js', 'zh-Hans': '/assets/zh.js' }, new Set(['/assets/root.js', '/assets/react.js']), 'build1');
 
 const filesAt = (path: string): string[] =>
   table.pages.filter(([pattern]) => new RegExp(pattern).test(path)).flatMap(([, files]) => files.map(index => table.files[index]!));
@@ -92,6 +92,14 @@ describe('page files', () => {
     localStorage.setItem('floway-token', 'other');
     await authFetch('/api/site-settings');
     expect(fetched).toHaveBeenCalledTimes(5);
+  });
+
+  it('asks early for the data of a page that keeps none', () => {
+    localStorage.setItem('floway-token', 'token');
+    open('/dashboard/providers/upstreams/up%2F1');
+    expect(fetched.mock.calls.map(([path]) => path)).toEqual([
+      '/api/site-settings', '/auth/me', '/api/upstreams/up%2F1', '/api/runtime-info', '/api/proxy-options?upstream_id=up%2F1',
+    ]);
   });
 
   it('fetches every other page once the browser is idle', () => {

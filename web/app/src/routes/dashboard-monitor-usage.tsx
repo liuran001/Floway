@@ -18,7 +18,9 @@ import { TokenUsageCharts } from '../components/usage/token-charts';
 import type { UsageGroupBy, UsageMetric, UsageRange } from '../components/usage/types';
 import { parseUsageUrlState, serializeUsageUrlState, type UsageUrlState } from '../components/usage/url-state';
 import { useTranslation } from '../i18n/translation';
+import { loadPage } from '../page-data';
 import { useUserPreferences } from '../stores/use-preferences';
+import { useFirstPoll, useNewerPageData } from '../use-page-data';
 import type { Route } from './+types/dashboard-monitor-usage';
 import { requireDashboardUser } from './guards';
 import { revalidateOnPathnameChange } from './revalidation';
@@ -28,7 +30,8 @@ import { PageHeader, EmptyStateLine, OutcomeMessageBar, PANEL_STACK_CLASS, Panel
 
 type LoaderData = Awaited<ReturnType<typeof loadUsagePageData>> & {
   currentUserId: string;
-  loadOverview: UsageOverviewLoader;
+  /** Continues from this data; missing from data kept across a page load. */
+  loadOverview?: UsageOverviewLoader;
   loadedAt: number;
   state: UsageUrlState;
 };
@@ -41,15 +44,17 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise
     fallbackGroup: 'model',
     userDimensionAvailable: true,
   });
-  const loadedAt = Date.now();
-  const loadOverview = createUsageOverviewLoader();
-  return {
-    ...await loadUsagePageData(loadOverview, String(user.id), parsed.range, scoped.groupBy, scoped.filters, loadedAt, request.signal, user.isAdmin ? 'all-by-user' : 'self-by-key'),
-    loadOverview,
-    currentUserId: String(user.id),
-    loadedAt,
-    state: { ...parsed, ...scoped },
-  };
+  return await loadPage(request, async () => {
+    const loadedAt = Date.now();
+    const loadOverview = createUsageOverviewLoader();
+    return {
+      ...await loadUsagePageData(loadOverview, String(user.id), parsed.range, scoped.groupBy, scoped.filters, loadedAt, new AbortController().signal, user.isAdmin ? 'all-by-user' : 'self-by-key'),
+      loadOverview,
+      currentUserId: String(user.id),
+      loadedAt,
+      state: { ...parsed, ...scoped },
+    };
+  }, { stored: true });
 }
 
 export const shouldRevalidate = revalidateOnPathnameChange;
@@ -59,6 +64,7 @@ export default function DashboardMonitorUsage({ loaderData }: Route.ComponentPro
   const [, setSearchParams] = useSearchParams();
   const rewrite = useEntryRewrite();
   const initialState = loaderData.state;
+  const newerDataRef = useNewerPageData(loaderData);
   const [query, setQuery] = useState(() => ({
     filters: initialState.filters,
     groupBy: initialState.groupBy,
@@ -71,6 +77,7 @@ export default function DashboardMonitorUsage({ loaderData }: Route.ComponentPro
   const [hiddenSeries, setHiddenSeries] = useState<Set<string>>(() => new Set(initialState.hidden));
   const [hiddenSearch, setHiddenSearch] = useState<Set<string>>(() => new Set(initialState.hiddenSearch));
   const [error, setError] = useState<GlobalError | null>(loaderData.error);
+  const [loadOverview] = useState(() => loaderData.loadOverview ?? createUsageOverviewLoader());
   const visibleUserIdsRef = useRef(loaderData.usage?.visibleUserIds ?? [Number(loaderData.currentUserId)]);
   const locale = useLocale();
   const { foldSmallSeries } = useUserPreferences();
@@ -82,7 +89,15 @@ export default function DashboardMonitorUsage({ loaderData }: Route.ComponentPro
 
   const reload = useCallback(async (signal: AbortSignal, { background, requestedAt }: { background: boolean; requestedAt: number }) => {
     if (!background) setError(null);
-    const next = await loadUsagePageData(loaderData.loadOverview, loaderData.currentUserId, query.range, query.groupBy, query.filters, requestedAt, signal, searchUsageViewFor(visibleUserIdsRef.current, loaderData.currentUserId));
+    const newer = background ? newerDataRef.current : undefined;
+    newerDataRef.current = undefined;
+    const kept = await newer;
+    // What is on screen, with what the refresh behind it failed with.
+    if (kept !== undefined && kept.loadedAt === loaderData.loadedAt) {
+      if (!signal.aborted) setError(kept.error);
+      return false;
+    }
+    const next = kept ?? await loadUsagePageData(loadOverview, loaderData.currentUserId, query.range, query.groupBy, query.filters, requestedAt, signal, searchUsageViewFor(visibleUserIdsRef.current, loaderData.currentUserId));
     if (signal.aborted) return false;
     if (next.usage === null) {
       setError(next.error);
@@ -94,7 +109,7 @@ export default function DashboardMonitorUsage({ loaderData }: Route.ComponentPro
     setUpstreams(next.upstreams);
     setError(next.error);
     return true;
-  }, [loaderData.loadOverview, loaderData.currentUserId, query]);
+  }, [loadOverview, loaderData.currentUserId, loaderData.loadedAt, query, newerDataRef]);
 
   const onQueryCommit = useCallback((previous: typeof query, next: typeof query) => {
     if (previous.groupBy !== next.groupBy) setHiddenSeries(new Set());
@@ -115,6 +130,7 @@ export default function DashboardMonitorUsage({ loaderData }: Route.ComponentPro
     if (refreshingRef.current) return;
     await poll(options);
   }, [poll]);
+  useFirstPoll(newerDataRef, poll);
   useMonitoringPolling(pollIfIdle, loadedQuery.range, !editingRange);
 
   const urlState = useMemo<UsageUrlState>(

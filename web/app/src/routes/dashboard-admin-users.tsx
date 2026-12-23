@@ -13,7 +13,9 @@ import { indexUserDirectory, type DirectoryGroupOption } from '../components/use
 import { PasswordDialog } from '../components/users/password-dialog';
 import { UsersTable } from '../components/users/table';
 import { useTranslation } from '../i18n/translation';
+import { loadPage } from '../page-data';
 import { useAuthStore } from '../stores/auth-store';
+import { usePageData, useSeededState } from '../use-page-data';
 import type { Route } from './+types/dashboard-admin-users';
 import { useDashboardOutletContext } from './dashboard-context';
 import { requireDashboardAdmin } from './guards';
@@ -41,21 +43,22 @@ const unloadedPageData: Pick<LoaderData, 'directory'> = {
   directory: null,
 };
 
-export async function clientLoader(): Promise<LoaderData> {
+export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
   await requireDashboardAdmin();
-  return await loadPageData(unloadedPageData);
+  return await loadPage(request, () => loadPageData(unloadedPageData), { stored: true });
 }
 
 export const shouldRevalidate = ({ currentUrl, nextUrl, defaultShouldRevalidate }: ShouldRevalidateFunctionArgs) =>
   currentUrl.pathname !== nextUrl.pathname && defaultShouldRevalidate;
 
 export default function DashboardAdminUsers({ loaderData }: Route.ComponentProps) {
+  const pageData = usePageData(loaderData);
   const { t } = useTranslation();
   const { user: actor } = useDashboardOutletContext();
   const refreshAuth = useAuthStore(state => state.refresh);
   const toasts = useOutcomeToasts();
-  const [data, setData] = useState<LoaderData>(loaderData);
-  const [pageError, setPageError] = useState<string | null>(loaderData.error);
+  const [data, setData] = useSeededState<LoaderData>(pageData);
+  const [pageError, setPageError] = useSeededState<string | null>(pageData.error);
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedGroupId = searchParams.has('group') ? Number(searchParams.get('group')) : null;
   const [changingMember, setChangingMember] = useState(false);
@@ -96,7 +99,7 @@ export default function DashboardAdminUsers({ loaderData }: Route.ComponentProps
     if (signal.aborted) return;
     setData(next);
     setPageError(next.error);
-  }, [data]);
+  }, [data, setData, setPageError]);
   const { refresh, refreshing } = useRefresh(reload);
   const busy = refreshing || deleting || deletingGroup || changingMember || togglingEnabled;
 

@@ -4,16 +4,24 @@ import { redirect } from 'react-router';
 import { getOAuthProviders, login as loginWithPassword, loginTwoFactor } from '../api/auth';
 import { getSessionToken } from '../auth/session';
 import { LoginForm, type LoginActionData } from '../components/login-form';
+import { loadPage } from '../page-data';
 import { preloadPagesWhenIdle } from '../page-files';
 import { useAuthStore } from '../stores/auth-store';
+import { usePageData } from '../use-page-data';
 import type { Route } from './+types/home';
 import { SCROLLPORT_FILL_CLASS } from '@floway-dev/web-ui';
 import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
 
-export async function clientLoader() {
+export async function clientLoader({ request }: Pick<Route.ClientLoaderArgs, 'request'>) {
   if (getSessionToken()) throw redirect('/dashboard');
-  const providers = await getOAuthProviders();
-  return { oauthProviders: providers.error ? [] : providers.data.providers };
+  return await loadPage(request, async () => {
+    const providers = await getOAuthProviders();
+    return {
+      oauthProviders: providers.error ? [] : providers.data.providers,
+      // Only keeps the answer from being remembered; password sign-in needs no provider.
+      error: providers.error?.message ?? null,
+    };
+  }, { stored: true });
 }
 
 export async function clientAction({
@@ -68,12 +76,13 @@ export async function clientAction({
 }
 
 export default function Home({ loaderData }: Route.ComponentProps) {
+  const { oauthProviders } = usePageData(loaderData);
   // Where signing in leads.
   useEffect(() => preloadPagesWhenIdle('/dashboard'), []);
   return (
     <ScrollArea axes="vertical" className="h-[100dvh]" contentClassName="h-full" noTabIndex>
       <main className={`grid ${SCROLLPORT_FILL_CLASS} place-items-center p-6 max-[520px]:p-4`}>
-        <LoginForm oauthProviders={loaderData.oauthProviders} />
+        <LoginForm oauthProviders={oauthProviders} />
       </main>
     </ScrollArea>
   );

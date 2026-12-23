@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { startPage, type PageFiles } from './src/page-files.ts';
+import { pageRequests, startPage, type PageFiles } from './src/page-files.ts';
 import { SUPPORTED_LANGUAGES as supportedLanguages } from '@floway-dev/gateway-contracts';
 
 /** What React Router writes about a route into the client's manifest. */
@@ -18,6 +19,7 @@ export const pageFilesOf = (
   routes: Readonly<Record<string, ManifestRoute>>,
   locales: Readonly<Record<string, string>>,
   shell: ReadonlySet<string>,
+  version: string,
 ): PageFiles => {
   const files: string[] = [];
   const indexOf = (file: string): number => {
@@ -35,7 +37,7 @@ export const pageFilesOf = (
     const wanted = new Set(chain.flatMap(route => [route.module, ...route.imports ?? []]));
     return [[`^/${pattern}$`, [...wanted].filter(file => !shell.has(file)).map(indexOf)]];
   });
-  return { files, pages, locales: Object.fromEntries(Object.entries(locales).map(([language, file]) => [language, indexOf(file)])) };
+  return { version, files, pages, requests: pageRequests, locales: Object.fromEntries(Object.entries(locales).map(([language, file]) => [language, indexOf(file)])) };
 };
 
 const only = <T>(found: readonly T[], what: string): T => {
@@ -62,5 +64,7 @@ export const writePageFiles = async (client: string): Promise<void> => {
   const page = join(client, 'index.html');
   const html = await readFile(page, 'utf8');
   const shell = new Set([...html.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map(match => match[1]!));
-  await writeFile(page, withPageFiles(html, pageFilesOf(routes, locales, shell)));
+  // Every name carries the hash of what is in the file.
+  const version = createHash('sha256').update(names.toSorted().join('\n')).digest('hex').slice(0, 16);
+  await writeFile(page, withPageFiles(html, pageFilesOf(routes, locales, shell, version)));
 };

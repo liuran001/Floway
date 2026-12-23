@@ -3,7 +3,9 @@ import { redirect } from 'react-router';
 import { api, callApi } from '../api/client';
 import { loadEditorAux } from '../components/upstream-editor/data';
 import { UpstreamEditorPage } from '../components/upstream-editor/page';
+import { loadPage } from '../page-data';
 import { ensureUpstreamKindsResolved, preloadUpstreamKindEditor } from '../upstreams';
+import { restartOnNewerData } from '../use-page-data';
 import type { Route } from './+types/dashboard-providers-upstreams-edit';
 import { dashboardWorkspaceSubpageHandle } from './dashboard-route-handle';
 import { requireDashboardUser } from './guards';
@@ -11,9 +13,11 @@ import { revalidateOnPathnameChange } from './revalidation';
 
 export const handle = dashboardWorkspaceSubpageHandle('/dashboard/providers/upstreams');
 
-export async function clientLoader({ params }: Route.ClientLoaderArgs) {
-  await requireDashboardUser();
-  const recordResult = await callApi(() => api.api.upstreams[':id'].$get({ param: { id: params.id } }));
+const loadPageData = async (id: string) => {
+  const auxPromise = loadEditorAux(id);
+  // Awaited below, unless the record itself is refused first.
+  auxPromise.catch(() => {});
+  const recordResult = await callApi(() => api.api.upstreams[':id'].$get({ param: { id } }));
   if (recordResult.error?.status === 404) {
     throw redirect('/dashboard/providers/upstreams?missing=1');
   }
@@ -22,7 +26,7 @@ export async function clientLoader({ params }: Route.ClientLoaderArgs) {
   const [, , aux] = await Promise.all([
     ensureUpstreamKindsResolved([recordResult.data.kind]),
     preloadUpstreamKindEditor(recordResult.data.kind),
-    loadEditorAux(params.id),
+    auxPromise,
   ]);
   return {
     ...aux,
@@ -32,10 +36,17 @@ export async function clientLoader({ params }: Route.ClientLoaderArgs) {
     discovered: recordResult.data.cachedModels,
     mode: 'edit' as const,
   };
+};
+
+export async function clientLoader({ params, request }: Pick<Route.ClientLoaderArgs, 'params' | 'request'>) {
+  await requireDashboardUser();
+  return await loadPage(request, () => loadPageData(params.id));
 }
 
 export const shouldRevalidate = revalidateOnPathnameChange;
 
-export default function DashboardProvidersUpstreamsEdit({ loaderData }: Route.ComponentProps) {
+export default restartOnNewerData(DashboardProvidersUpstreamsEdit);
+
+function DashboardProvidersUpstreamsEdit({ loaderData }: Route.ComponentProps) {
   return <UpstreamEditorPage data={loaderData} />;
 }

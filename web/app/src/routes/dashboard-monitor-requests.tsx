@@ -29,6 +29,8 @@ import {
   type RequestLogStatusFilter,
 } from '../components/requests/request-logs-toolbar';
 import { useTranslation } from '../i18n/translation';
+import { loadPage } from '../page-data';
+import { usePageData } from '../use-page-data';
 import type { Route } from './+types/dashboard-monitor-requests';
 import { dashboardWorkspaceHandle } from './dashboard-route-handle';
 import { requireDashboardSession } from './guards';
@@ -209,17 +211,10 @@ export const shouldRevalidate = ({
   return false;
 };
 
-export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
-  requireDashboardSession();
-  const url = new URL(request.url);
-  const filters = parseFilters(url.searchParams);
-  const page = parsePage(url.searchParams.get('page'));
-  const pageSize = parsePageSize(url.searchParams.get('limit'));
-  const nowMs = Date.now();
-  const baseQuery = buildApiQuery(filters, nowMs);
+const loadPageData = async (baseQuery: ReturnType<typeof buildApiQuery>, page: number, pageSize: RequestLogPageSize, nowMs: number): Promise<LoaderData> => {
   const [listResult, statsResult] = await Promise.all([
-    fetchRequestLogs({ ...baseQuery, page, limit: pageSize, include_facets: true }, request.signal),
-    fetchRequestLogStats(baseQuery, request.signal),
+    fetchRequestLogs({ ...baseQuery, page, limit: pageSize, include_facets: true }),
+    fetchRequestLogStats(baseQuery),
   ]);
   return {
     records: listResult.data?.records ?? [],
@@ -234,9 +229,21 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise
     error: listResult.error?.message ?? statsResult.error?.message ?? null,
     loadedAt: nowMs,
   };
+};
+
+export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
+  requireDashboardSession();
+  const url = new URL(request.url);
+  const filters = parseFilters(url.searchParams);
+  const page = parsePage(url.searchParams.get('page'));
+  const pageSize = parsePageSize(url.searchParams.get('limit'));
+  const nowMs = Date.now();
+  const baseQuery = buildApiQuery(filters, nowMs);
+  return await loadPage(request, () => loadPageData(baseQuery, page, pageSize, nowMs), { stored: true });
 }
 
-export default function DashboardMonitorRequests({ loaderData }: Route.ComponentProps) {
+export default function DashboardMonitorRequests({ loaderData: shownData }: Route.ComponentProps) {
+  const loaderData = usePageData(shownData);
   const { t } = useTranslation();
   const toasts = useOutcomeToasts();
   const [searchParams, setSearchParams] = useSearchParams();

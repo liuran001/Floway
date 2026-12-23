@@ -4,17 +4,17 @@ import { createMemoryRouter, Outlet, RouterProvider, useParams } from 'react-rou
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ApiKey } from '../../src/api/types';
-import {
-  loadApiKeysSection,
-  useApiKeysDataStore,
-  type ApiKeysSectionData,
-} from '../../src/components/api-keys/data-store';
+import { setSessionToken } from '../../src/auth/session';
+import { useApiKeysDataStore, type ApiKeysSectionData } from '../../src/components/api-keys/data-store';
 import { i18n } from '../../src/i18n';
 import DashboardServicesApiKeys from '../../src/routes/dashboard-services-api-keys';
 import DashboardServicesApiKeysDetail from '../../src/routes/dashboard-services-api-keys-detail';
-import { shouldRevalidate } from '../../src/routes/dashboard-services-api-keys-layout';
+import { clientLoader, shouldRevalidate } from '../../src/routes/dashboard-services-api-keys-layout';
+import { stubLocalStorage } from '@floway-dev/web-lib/testing';
 import { OutcomeToastProvider, PageHeaderHostContext } from '@floway-dev/web-ui';
 import { renderInApp } from '@floway-dev/web-winui/testing';
+
+stubLocalStorage();
 
 const primaryKey: ApiKey = {
   id: 'key-1',
@@ -251,10 +251,11 @@ describe('API keys section routes', () => {
     }).value).toBe('pro');
     expect(document.querySelector<HTMLDivElement>('.floway-searchable-menu-viewport')!.scrollTop).toBe(48);
 
-    // Re-entering the section after leaving to a non-API-keys route runs loadApiKeysSection()
+    // Re-entering the section after leaving to a non-API-keys route runs the layout's loader
     // and clears both filter query and list scroll position.
     await act(async () => {
-      await loadApiKeysSection();
+      setSessionToken('session');
+      await clientLoader({ request: new Request('http://localhost/dashboard/services/api-keys') });
     });
     expect(useApiKeysDataStore.getState().pickerQuery).toBe('');
     expect(useApiKeysDataStore.getState().pickerScrollTop).toBe(0);

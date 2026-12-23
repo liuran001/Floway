@@ -8,6 +8,8 @@ import { AliasDialog } from '../components/model-alias/dialog';
 import { computeAliasWarnings, modelAliasWarningText } from '../components/model-alias/warnings';
 import { indexCatalog } from '../components/models/catalog-index';
 import { useTranslation } from '../i18n/translation';
+import { loadPage } from '../page-data';
+import { usePageData, useSeededState } from '../use-page-data';
 import type { Route } from './+types/dashboard-providers-model-aliases';
 import { requireDashboardAdmin } from './guards';
 import type { ModelAlias } from '@floway-dev/gateway-contracts';
@@ -71,19 +73,20 @@ const loadPageData = async (current: LoaderData['catalog'], signal?: AbortSignal
   return { catalog: values, error: errors.aliases, modelsError: errors.models };
 };
 
-export async function clientLoader(): Promise<LoaderData> {
+export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
   await requireDashboardAdmin();
-  return await loadPageData({ aliases: null, models: null });
+  return await loadPage(request, () => loadPageData({ aliases: null, models: null }), { stored: true });
 }
 
 export default function DashboardProvidersModelAliases({ loaderData }: Route.ComponentProps) {
+  const pageData = usePageData(loaderData);
   const { t } = useTranslation();
   const toasts = useOutcomeToasts();
-  const [catalog, setCatalog] = useState(loaderData.catalog);
+  const [catalog, setCatalog] = useSeededState(pageData.catalog);
   const { aliases, models } = catalog;
   const modelIndex = useMemo(() => models === null ? null : indexCatalog(models), [models]);
-  const [error, setError] = useState(loaderData.error);
-  const [modelsError, setModelsError] = useState(loaderData.modelsError);
+  const [error, setError] = useSeededState(pageData.error);
+  const [modelsError, setModelsError] = useSeededState(pageData.modelsError);
   const editorDialog = useDialogInvocation<AliasEditorInvocation>();
   const deleteDialog = useDialogInvocation<ModelAlias>();
   const [mutating, setMutating] = useState(false);
@@ -101,7 +104,7 @@ export default function DashboardProvidersModelAliases({ loaderData }: Route.Com
     setCatalog(next.catalog);
     setError(next.error);
     setModelsError(next.modelsError);
-  }, [catalog]);
+  }, [catalog, setCatalog, setError, setModelsError]);
 
   const { refresh, refreshing } = useRefresh(load);
 

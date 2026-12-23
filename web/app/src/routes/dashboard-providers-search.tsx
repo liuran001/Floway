@@ -10,7 +10,9 @@ import tavilyIconUrl from '../assets/tavily-color.svg';
 import { SEARCH_BACKEND_LABEL_KEYS } from '../components/search/backend';
 import { eligibleSearchUpstreams, servesChatFor } from '../components/search/eligibility';
 import { useTranslation } from '../i18n/translation';
+import { loadPage } from '../page-data';
 import { useUpstreamWebRegistrations } from '../upstreams';
+import { restartOnNewerData } from '../use-page-data';
 import type { Route } from './+types/dashboard-providers-search';
 import { requireDashboardAdmin } from './guards';
 import { useDangerTextClass, PageHeader, EmptyStateLine, Dropdown, LISTBOX_POSITIONING, PANEL_STACK_CLASS, TWO_COLUMN_FORM_CLASS, OpenLinkLabel, OutcomeMessageBar, useOutcomeToasts, Panel, SecretInput, SectionHeader, SettingsExpander, SettingsSwitch, StatusBadge, TooltipIconButton } from '@floway-dev/web-ui';
@@ -27,8 +29,7 @@ interface LoaderData {
   error: string | null;
 }
 
-export async function clientLoader(): Promise<LoaderData> {
-  await requireDashboardAdmin();
+const loadPageData = async (): Promise<LoaderData> => {
   const [configResult, upstreamsResult, modelsResult] = await Promise.all([
     callApi(() => api.api['search-config'].$get()),
     callApi(() => api.api.upstreams.$get()),
@@ -41,6 +42,11 @@ export async function clientLoader(): Promise<LoaderData> {
     models: modelsResult.data?.data ?? null,
     error: upstreamsResult.error?.message ?? modelsResult.error?.message ?? null,
   };
+};
+
+export async function clientLoader({ request }: Pick<Route.ClientLoaderArgs, 'request'>): Promise<LoaderData> {
+  await requireDashboardAdmin();
+  return await loadPage(request, loadPageData);
 }
 
 // Marks keep their owner's colors, unlike the one-tone-per-upstream
@@ -82,7 +88,9 @@ const BACKEND_OPTIONS: BackendOption[] = [
   },
 ];
 
-export default function DashboardProvidersSearch({ loaderData }: Route.ComponentProps) {
+export default restartOnNewerData(DashboardProvidersSearch);
+
+function DashboardProvidersSearch({ loaderData }: Route.ComponentProps) {
   const { t } = useTranslation();
   const [loadError, setLoadError] = useState(loaderData.error);
   const { models, upstreams } = loaderData;

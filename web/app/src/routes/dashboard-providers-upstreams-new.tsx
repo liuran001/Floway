@@ -6,6 +6,7 @@ import {
   upstreamDefaultNameFor,
 } from '../components/upstream-editor/data';
 import { UpstreamEditorPage } from '../components/upstream-editor/page';
+import { loadPage, BLANK_FORM_MS } from '../page-data';
 import { ensureUpstreamKindCreatable, preloadUpstreamKindEditor } from '../upstreams';
 import type { Route } from './+types/dashboard-providers-upstreams-new';
 import { dashboardWorkspaceSubpageHandle } from './dashboard-route-handle';
@@ -15,9 +16,7 @@ import { pickDistinctHue } from '@floway-dev/web-lib';
 
 export const handle = dashboardWorkspaceSubpageHandle('/dashboard/providers/upstreams');
 
-export async function clientLoader({ params }: Route.ClientLoaderArgs) {
-  await requireDashboardAdmin();
-  const candidate = params.kind;
+const loadPageData = async (candidate: string) => {
   if (!(await ensureUpstreamKindCreatable(candidate))) {
     throw redirect('/dashboard/providers/upstreams');
   }
@@ -41,6 +40,11 @@ export async function clientLoader({ params }: Route.ClientLoaderArgs) {
     hue: pickDistinctHue(upstreamsResult.data.map(upstream => upstream.hue)),
   };
   return { ...aux, editLevel: 'full' as const, mode: 'create' as const, origin: 'new' as const, record, discovered: null };
+};
+
+export async function clientLoader({ params, request }: Pick<Route.ClientLoaderArgs, 'params' | 'request'>) {
+  await requireDashboardAdmin();
+  return await loadPage(request, () => loadPageData(params.kind), { settledWithinMs: BLANK_FORM_MS });
 }
 
 export const shouldRevalidate = revalidateOnPathnameChange;

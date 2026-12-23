@@ -3,6 +3,7 @@ import {
   getSessionToken,
   invalidateSession,
 } from '../auth/session';
+import { changesPages, forgetPages } from '../page-data';
 import { takeEarlyResponse } from '../page-files';
 
 export const authFetch = async (
@@ -17,5 +18,6 @@ export const authFetch = async (
   if (response.status === 401) {
     invalidateSession(token);
   }
+  if (response.ok && changesPages(input, init)) forgetPages();
   return response;
 };

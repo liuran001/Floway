@@ -15,7 +15,9 @@ import { usageDimensions } from '../components/usage/dimensions';
 import { TokenUsageCharts } from '../components/usage/token-charts';
 import type { UsageFilters, UsageMetric, UsageOverviewResponse } from '../components/usage/types';
 import { useTranslation } from '../i18n/translation';
+import { loadPage } from '../page-data';
 import { useSiteSettingsStore } from '../stores/site-settings-store';
+import { usePageData } from '../use-page-data';
 import type { Route } from './+types/dashboard-index';
 import { requireDashboardUser } from './guards';
 import { revalidateOnPathnameChange } from './revalidation';
@@ -168,20 +170,18 @@ const loadOverviewSnapshot = async (params: {
 export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
   const user = await requireDashboardUser();
   const initialScope: OverviewScope = user.isAdmin ? 'all' : 'self';
-  const snapshot = await loadOverviewSnapshot({
-    userId: user.id,
-    isAdmin: user.isAdmin,
-    scope: initialScope,
-    range: 'today',
-    nowMs: Date.now(),
-    signal: request.signal,
-  });
-  return {
-    ...snapshot,
+  return await loadPage(request, async () => ({
+    ...await loadOverviewSnapshot({
+      userId: user.id,
+      isAdmin: user.isAdmin,
+      scope: initialScope,
+      range: 'today',
+      nowMs: Date.now(),
+    }),
     userId: user.id,
     username: user.username,
     isAdmin: user.isAdmin,
-  };
+  }), { stored: true });
 }
 
 export const shouldRevalidate = revalidateOnPathnameChange;
@@ -208,7 +208,8 @@ function KpiCard({
   );
 }
 
-export default function DashboardIndex({ loaderData }: Route.ComponentProps) {
+export default function DashboardIndex({ loaderData: shownData }: Route.ComponentProps) {
+  const loaderData = usePageData(shownData);
   const { t } = useTranslation();
   const locale = useLocale();
   const announcement = useSiteSettingsStore(state => state.announcement);

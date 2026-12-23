@@ -51,8 +51,9 @@ export const links: Route.LinksFunction = () => [
   { rel: 'preload', as: 'font', type: 'font/ttf', href: SEGOE_UI_VARIABLE_MIRROR_URL, crossOrigin: 'anonymous' },
 ];
 
-// Both the active locale catalog and the site name are fetched before the first
-// route renders, in parallel so the boot screen pays a single round-trip.
+// Both the active locale catalog and the site name are there before the first
+// route renders, fetched in parallel where an earlier page load has not left them
+// behind.
 export async function clientLoader() {
   const results = await Promise.allSettled([
     i18nReady,

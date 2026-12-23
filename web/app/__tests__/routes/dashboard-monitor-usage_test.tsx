@@ -124,6 +124,35 @@ describe('usage dimension controls', () => {
     expect(requestedView).toBe('self-by-key');
   });
 
+  it('says when the refresh behind kept usage failed, and keeps that usage', async () => {
+    primeDefaultSession();
+    let away = false;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://localhost');
+      if (away) return Response.json({ error: 'Gateway is away' }, { status: 502 });
+      if (url.pathname === '/api/token-usage/overview') return Response.json({
+        cursor: 'first', reset: true, start: url.searchParams.get('start'), end: url.searchParams.get('end'),
+        buckets: [],
+        scope: { actorId: 1, ownedKeyIds: ['key-2'], visibility: 'all' },
+        users: loaderData.usage.users,
+        metadataVisibility: { complete: true, userIds: loaderData.usage.visibleUserIds, upstreamIds: ['up-1'] },
+        upstreams: loaderData.usage.upstreams,
+        keys: loaderData.usage.keys,
+      });
+      return Response.json({ view: 'all-by-user', records: [], users: [] });
+    }));
+    const open = async () => await clientLoader({ request: new Request('http://localhost/dashboard/monitor/usage') } as never);
+    const first = await open();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(first.loadedAt + 60_000);
+    away = true;
+    const kept = await open();
+    expect(kept.loadedAt).toBe(first.loadedAt);
+    renderPage(kept);
+    expect(await screen.findByText('Gateway is away')).toBeTruthy();
+    expect(screen.queryByText(i18n.t('common.errors.viewUnavailable'))).toBeNull();
+    now.mockRestore();
+  });
+
   it('retries a failed grouping when the operator selects it again', async () => {
     let overviewRequests = 0;
     const requestedGroups: string[] = [];

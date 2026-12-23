@@ -27,7 +27,9 @@ import { codexPreviewFromModelsResult, type CodexModelsPreview } from '../compon
 import { ClientSettingsSection } from '../components/client-settings/section';
 import { ClientSettingsSectionHeader } from '../components/client-settings/section-header';
 import { useTranslation } from '../i18n/translation';
+import { loadPage } from '../page-data';
 import { useSiteSettingsStore } from '../stores/site-settings-store';
+import { restartOnNewerData } from '../use-page-data';
 import type { Route } from './+types/dashboard-admin-site-settings';
 import { requireDashboardAdmin } from './guards';
 import {
@@ -71,8 +73,7 @@ interface LoaderData {
   codexPreview?: CodexModelsPreview | undefined;
 }
 
-export async function clientLoader(): Promise<LoaderData> {
-  await requireDashboardAdmin();
+const loadPageData = async (): Promise<LoaderData> => {
   const [siteResult, requestLogResult, clientSettingsResult, modelsResult] = await Promise.all([
     getSiteSettings(),
     getRequestLogSettings(),
@@ -89,6 +90,11 @@ export async function clientLoader(): Promise<LoaderData> {
     clientSettingsError: clientSettingsResult.error ? clientSettingsResult.error.message : null,
     codexPreview: codexPreviewFromModelsResult(modelsResult),
   };
+};
+
+export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
+  await requireDashboardAdmin();
+  return await loadPage(request, loadPageData, { stored: true });
 }
 
 const siteNameSchema = z.object({
@@ -111,7 +117,9 @@ const parseDaysInput = (raw: string, allowBlank: boolean): { ok: true; value: nu
   return { ok: true, value: n };
 };
 
-export default function DashboardAdminSiteSettings({ loaderData }: Route.ComponentProps) {
+export default restartOnNewerData(DashboardAdminSiteSettings);
+
+function DashboardAdminSiteSettings({ loaderData }: Route.ComponentProps) {
   const { t } = useTranslation();
   const toasts = useOutcomeToasts();
   const setSiteSettings = useSiteSettingsStore(state => state.setSiteSettings);

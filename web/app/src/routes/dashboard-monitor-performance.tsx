@@ -2,6 +2,7 @@ import { InfoRegular } from '@fluentui/react-icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
+import type { AuthUser } from '../api/auth';
 import { api, callApi, type GlobalError } from '../api/client';
 import { dashboardChartBuckets, sameDashboardRange } from '../components/monitoring/dashboard-time';
 import { MonitoringFilterFields, MonitoringGroupByField, type MonitoringDimension } from '../components/monitoring/dimension-controls';
@@ -38,7 +39,9 @@ import {
 import { buildPerformanceChart } from '../components/performance/plot';
 import { PerformanceTable } from '../components/performance/table';
 import { useTranslation } from '../i18n/translation';
+import { loadPage } from '../page-data';
 import { useUserPreferences } from '../stores/use-preferences';
+import { useFirstPoll, useNewerPageData } from '../use-page-data';
 import type { Route } from './+types/dashboard-monitor-performance';
 import { requireDashboardUser } from './guards';
 import { revalidateOnPathnameChange } from './revalidation';
@@ -88,7 +91,11 @@ type RankingRead = {
 
 export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
   const user = await requireDashboardUser();
-  const parsed = parsePerformanceUrlState(new URL(request.url).searchParams);
+  return await loadPage(request, () => loadPageData(request.url, user), { stored: true });
+}
+
+const loadPageData = async (url: string, user: AuthUser): Promise<LoaderData> => {
+  const parsed = parsePerformanceUrlState(new URL(url).searchParams);
   const scoped = scopeMonitoringIdentity(parsed.groupBy, parsed.filters, {
     currentUserId: String(user.id),
     fallbackGroup: 'model',
@@ -121,7 +128,7 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise
     regionAvailable,
     state,
   };
-}
+};
 
 export const shouldRevalidate = revalidateOnPathnameChange;
 
@@ -130,6 +137,7 @@ export default function DashboardMonitorPerformance({ loaderData }: Route.Compon
   const [, setSearchParams] = useSearchParams();
   const rewrite = useEntryRewrite();
   const initialState = loaderData.state;
+  const newerDataRef = useNewerPageData(loaderData);
   const [performanceLoader] = useState(() => createPerformanceLoader(loaderData.dataset));
   const [regionAvailable, setRegionAvailable] = useState(loaderData.regionAvailable);
   const [query, setQuery] = useState(() => ({
@@ -175,9 +183,14 @@ export default function DashboardMonitorPerformance({ loaderData }: Route.Compon
       return false;
     };
     if (regionAvailable !== null) {
-      const result = await performanceLoader.load(query, query.groupBy, requestedAt);
+      const pending = background ? newerDataRef.current : undefined;
+      newerDataRef.current = undefined;
+      const newer = await pending;
+      const result = newer === undefined
+        ? await performanceLoader.load(query, query.groupBy, requestedAt)
+        : { data: newer.dataset, error: newer.error ?? undefined };
       if (signal.aborted) return failed();
-      if (result.error) return failed(result.error);
+      if (result.data === undefined || result.error) return failed(result.error);
       setDataset(result.data);
       return true;
     }
@@ -232,7 +245,7 @@ export default function DashboardMonitorPerformance({ loaderData }: Route.Compon
     setPendingBreakdown(current => current === undefined ? undefined : normalizePerformanceBreakdownForRuntime(current, nextRegionAvailable));
     setDataset(result.data);
     return normalization.changed ? committedQuery : true;
-  }, [query, regionAvailable, performanceLoader]);
+  }, [query, regionAvailable, performanceLoader, newerDataRef]);
 
   const onQueryCommit = useCallback((previous: typeof query, next: typeof query) => {
     if (previous.groupBy !== next.groupBy) setHiddenSeries(new Set());
@@ -254,6 +267,7 @@ export default function DashboardMonitorPerformance({ loaderData }: Route.Compon
     if (refreshingRef.current) return;
     await poll(options);
   }, [poll]);
+  useFirstPoll(newerDataRef, poll);
   useMonitoringPolling(pollIfIdle, loadedQuery.range, !editingRange);
 
   const rankingDimension = pendingBreakdown ?? breakdownGroup;

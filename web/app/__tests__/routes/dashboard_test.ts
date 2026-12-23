@@ -19,7 +19,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('dashboard navigation refreshes capability fields from auth/me', async () => {
+test('the page opens with the remembered account and starts over when the gateway answers for other rights', async () => {
+  const reload = vi.fn();
+  vi.stubGlobal('location', { origin: 'http://localhost', reload });
   useAuthStore.getState().primeFromLogin({
     token: 'session',
     user: { id: 2, username: 'alice', isAdmin: false, canViewPermissions: false, canViewUpstreams: false, preferences: { ...defaultUserPreferences } },
@@ -36,12 +38,13 @@ test('dashboard navigation refreshes capability fields from auth/me', async () =
     });
   }));
 
-  // What the page's own loader asked for in the meantime went by the old rights.
-  const answer = await clientLoader({ request: new Request('http://localhost/dashboard/monitor/usage?range=7d') }).catch((thrown: unknown) => thrown);
-  expect((answer as Response).headers.get('location')).toBe('/dashboard/monitor/usage?range=7d');
+  await expect(clientLoader()).resolves.toBeNull();
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
   expect(useAuthStore.getState().session?.user.canViewUpstreams).toBe(true);
 
-  await expect(clientLoader({ request: new Request('http://localhost/dashboard') })).resolves.toBeNull();
+  await expect(clientLoader()).resolves.toBeNull();
+  await useAuthStore.getState().refresh();
+  expect(reload).toHaveBeenCalledTimes(1);
 });
 
 test('dashboard auth refreshes on pathname navigation but not query-only navigation', () => {

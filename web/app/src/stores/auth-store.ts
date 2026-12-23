@@ -11,6 +11,7 @@ import {
   setSessionToken,
   writeStoredSession,
 } from '../auth/session';
+import { forgetPages } from '../page-data';
 import type { UserPreferences } from '@floway-dev/gateway-contracts';
 
 // ../auth/session.ts owns the token. The store holds only what the gateway
@@ -28,8 +29,8 @@ interface AuthStore {
   logout: () => Promise<void>;
   /**
    * The account as last answered, without waiting for a request that may
-   * already be confirming it. ../routes/dashboard.tsx restarts the navigation
-   * when the confirmed account turns out to be another one.
+   * already be confirming it. ../routes/dashboard.tsx starts the page over when
+   * the confirmed account turns out to be another one.
    */
   initialize: () => Promise<AuthUser | null>;
   /** The account as the gateway answers for it now. */
@@ -97,6 +98,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   clear: () => {
     sessionRequest = null;
     clearSessionToken();
+    forgetPages();
     set({
       session: null,
       error: null,

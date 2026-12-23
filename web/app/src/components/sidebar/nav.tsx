@@ -11,9 +11,10 @@ import { useLinkClickHandler, useLocation, useNavigation } from 'react-router';
 
 import type { AuthUser } from '../../api/auth';
 import { useTranslation } from '../../i18n/translation';
+import { newVersionWaiting } from '../../service-worker';
 import { useAuthStore } from '../../stores/auth-store';
 import { FlowayLogo } from '../logo';
-import { accountPage, dashboardPages, navGroups } from './pages';
+import { accountPage, dashboardPages, visibleNavGroups } from './pages';
 import { pageNavigation } from '@floway-dev/web-lib';
 import { ConfirmDialog, useDialogInvocation } from '@floway-dev/web-ui';
 import { ScrollArea } from '@floway-dev/web-ui/scroll-area';
@@ -185,7 +186,8 @@ function SidebarLink({ collapsed = false, icon, label, onNavigate, pending, to }
   const handleLinkClick = useLinkClickHandler(to, pageNavigation);
   const handleClick: MouseEventHandler<HTMLAnchorElement> = event => {
     const followsInThisView = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-    handleLinkClick(event);
+    // Left to the browser, the link opens the page as a new document.
+    if (!newVersionWaiting()) handleLinkClick(event);
     if (followsInThisView) onNavigate?.();
   };
   const item = (
@@ -249,15 +251,7 @@ export function Sidebar({
     ))?.to ?? '';
   const selectedValue = valueForPath(pathname);
   const pendingValue = navigation.location ? valueForPath(navigation.location.pathname) : '';
-  const visibleGroups = navGroups
-    .filter(group => !group.adminOnly || user.isAdmin)
-    .map(group => ({
-      ...group,
-      items: group.items.filter(item => (!item.adminOnly || user.isAdmin)
-        && (!item.permissions || user.canViewPermissions)
-        && (!item.upstreams || user.canViewUpstreams)),
-    }))
-    .filter(group => group.items.length > 0);
+  const visibleGroups = visibleNavGroups(user);
   const signOutLabel = t('auth.logout.label');
   const signOutItem = (
     <NavItem

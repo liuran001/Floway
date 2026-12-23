@@ -85,6 +85,7 @@ afterEach(() => {
 
 describe('dashboard overview page', () => {
   it('renders announcement, KPIs, quick connect, admin system status, and navigates on recent request click', async () => {
+    useSiteSettingsStore.setState({ announcement: '**Maintenance** window tonight\n- Check `status` page\n- [Docs](https://example.com)', loaded: true });
     const loaderData = {
       userId: 1,
       username: 'admin',
@@ -139,7 +140,6 @@ describe('dashboard overview page', () => {
           recordIp: true,
         },
       },
-      announcement: '**Maintenance** window tonight\n- Check `status` page\n- [Docs](https://example.com)',
       error: null,
       loadedAt: 1_700_000_005_000,
     };
@@ -193,7 +193,6 @@ describe('dashboard overview page', () => {
       activeKeysCount: 1,
       availableModelsCount: 5,
       systemStatus: null,
-      announcement: null,
       error: null,
       loadedAt: 1_700_000_005_000,
     };

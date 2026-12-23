@@ -140,6 +140,8 @@ const loadOverviewSnapshot = async (params: {
     callApi(() => api.api.keys.$get(undefined, signal ? { init: { signal } } : undefined)),
     callApi(() => api.api.models.$get({ query: {} }, signal ? { init: { signal } } : undefined)),
     isAdmin ? getSystemStatus() : Promise.resolve(null),
+    // Only asks when the read the app started with failed.
+    useSiteSettingsStore.getState().load(),
   ]);
 
   const activeKeysCount = keysRes.error

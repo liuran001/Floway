@@ -1,4 +1,8 @@
 import { useAuthStore } from '../stores/auth-store';
 
-export const requireAdmin = async (): Promise<boolean> =>
-  (await useAuthStore.getState().initialize())?.isAdmin === true;
+// The remembered account may have gained the right since, so only the gateway's
+// own answer turns anyone away.
+export const requireAdmin = async (): Promise<boolean> => {
+  const { initialize, refresh } = useAuthStore.getState();
+  return (await initialize())?.isAdmin === true || (await refresh())?.isAdmin === true;
+};

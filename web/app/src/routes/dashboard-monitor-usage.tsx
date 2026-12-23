@@ -10,7 +10,7 @@ import { MonitoringTimeRange } from '../components/monitoring/time-range';
 import { useMonitoringPolling } from '../components/monitoring/use-poll';
 import { SEARCH_BACKEND_LABEL_KEYS } from '../components/search/backend';
 import { UsageChartSection } from '../components/usage/chart-section';
-import { createUsageOverviewLoader, loadUsagePageData, type UsageOverviewLoader } from '../components/usage/data';
+import { createUsageOverviewLoader, loadUsagePageData, searchUsageViewFor, type UsageOverviewLoader } from '../components/usage/data';
 import { usageDimensions } from '../components/usage/dimensions';
 import { UsageGrouping } from '../components/usage/grouping';
 import { buildSearchChart } from '../components/usage/plot';
@@ -44,7 +44,7 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise
   const loadedAt = Date.now();
   const loadOverview = createUsageOverviewLoader();
   return {
-    ...await loadUsagePageData(loadOverview, String(user.id), parsed.range, scoped.groupBy, scoped.filters, loadedAt, request.signal),
+    ...await loadUsagePageData(loadOverview, String(user.id), parsed.range, scoped.groupBy, scoped.filters, loadedAt, request.signal, user.isAdmin ? 'all-by-user' : 'self-by-key'),
     loadOverview,
     currentUserId: String(user.id),
     loadedAt,
@@ -82,7 +82,7 @@ export default function DashboardMonitorUsage({ loaderData }: Route.ComponentPro
 
   const reload = useCallback(async (signal: AbortSignal, { background, requestedAt }: { background: boolean; requestedAt: number }) => {
     if (!background) setError(null);
-    const next = await loadUsagePageData(loaderData.loadOverview, loaderData.currentUserId, query.range, query.groupBy, query.filters, requestedAt, signal, visibleUserIdsRef.current);
+    const next = await loadUsagePageData(loaderData.loadOverview, loaderData.currentUserId, query.range, query.groupBy, query.filters, requestedAt, signal, searchUsageViewFor(visibleUserIdsRef.current, loaderData.currentUserId));
     if (signal.aborted) return false;
     if (next.usage === null) {
       setError(next.error);

@@ -16,6 +16,7 @@
     "__tests__/**/*.tsx",
     ".react-router/types/**/*",
     "react-router.config.ts",
+    "page-files-script.ts",
     "vite.config.ts",
     "vitest.config.ts",
     "postcss.config.ts",

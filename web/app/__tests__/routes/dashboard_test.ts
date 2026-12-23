@@ -36,8 +36,12 @@ test('dashboard navigation refreshes capability fields from auth/me', async () =
     });
   }));
 
-  await clientLoader();
+  // What the page's own loader asked for in the meantime went by the old rights.
+  const answer = await clientLoader({ request: new Request('http://localhost/dashboard/monitor/usage?range=7d') }).catch((thrown: unknown) => thrown);
+  expect((answer as Response).headers.get('location')).toBe('/dashboard/monitor/usage?range=7d');
   expect(useAuthStore.getState().session?.user.canViewUpstreams).toBe(true);
+
+  await expect(clientLoader({ request: new Request('http://localhost/dashboard') })).resolves.toBeNull();
 });
 
 test('dashboard auth refreshes on pathname navigation but not query-only navigation', () => {

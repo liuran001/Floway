@@ -1,8 +1,10 @@
+import { useEffect } from 'react';
 import { redirect } from 'react-router';
 
 import { getOAuthProviders, login as loginWithPassword, loginTwoFactor } from '../api/auth';
 import { getSessionToken } from '../auth/session';
 import { LoginForm, type LoginActionData } from '../components/login-form';
+import { preloadPagesWhenIdle } from '../page-files';
 import { useAuthStore } from '../stores/auth-store';
 import type { Route } from './+types/home';
 import { SCROLLPORT_FILL_CLASS } from '@floway-dev/web-ui';
@@ -66,6 +68,8 @@ export async function clientAction({
 }
 
 export default function Home({ loaderData }: Route.ComponentProps) {
+  // Where signing in leads.
+  useEffect(() => preloadPagesWhenIdle('/dashboard'), []);
   return (
     <ScrollArea axes="vertical" className="h-[100dvh]" contentClassName="h-full" noTabIndex>
       <main className={`grid ${SCROLLPORT_FILL_CLASS} place-items-center p-6 max-[520px]:p-4`}>

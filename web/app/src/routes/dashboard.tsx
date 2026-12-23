@@ -1,5 +1,5 @@
 import { NavigationRegular } from '@fluentui/react-icons';
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Navigate,
   redirect,
@@ -14,6 +14,7 @@ import { FlowayLogo } from '../components/logo';
 import { pageFrameTransitionClass, usePageFrames } from '../components/page-frames';
 import { Sidebar } from '../components/sidebar/nav';
 import { useTranslation } from '../i18n/translation';
+import { preloadPagesWhenIdle } from '../page-files';
 import { ensureWebPluginsSynced } from '../plugins/loader';
 import '../upstreams';
 import { useAuthStore } from '../stores/auth-store';
@@ -88,12 +89,26 @@ export const resolveDashboardTransition = ({
   return 'entrance';
 };
 
-export async function clientLoader() {
+const isSameAccount = (left: AuthUser, right: AuthUser): boolean =>
+  left.id === right.id
+  && left.username === right.username
+  && left.isAdmin === right.isAdmin
+  && left.canViewPermissions === right.canViewPermissions
+  && left.canViewUpstreams === right.canViewUpstreams;
+
+export async function clientLoader({ request }: Pick<Route.ClientLoaderArgs, 'request'>) {
   requireDashboardSession();
   const pluginsPromise = ensureWebPluginsSynced();
+  const remembered = useAuthStore.getState().session?.user;
   const user = await useAuthStore.getState().refresh();
   if (user) {
     await pluginsPromise;
+    // The page's own loader went ahead with the remembered account. If the
+    // gateway answers for another, or for other rights, it has to run again.
+    if (remembered && !isSameAccount(remembered, user)) {
+      const { pathname, search } = new URL(request.url);
+      throw redirect(pathname + search);
+    }
     return null;
   }
   pluginsPromise.catch(() => {});
@@ -117,6 +132,7 @@ function DashboardShell({ user }: { user: AuthUser }) {
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readStoredSidebarCollapsed);
   const [headerHost, setHeaderHost] = useState<HTMLDivElement | null>(null);
+  useEffect(() => preloadPagesWhenIdle(), []);
   const toggleSidebarCollapsed = () => {
     setSidebarCollapsed(current => {
       const next = !current;

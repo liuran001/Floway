@@ -12,6 +12,10 @@ import type {
 } from './types';
 import { sortApiKeysByName, type SearchUsageByKeyResponse, type SearchUsageByUserResponse, type TokenUsageOverviewResponse } from '@floway-dev/gateway-contracts';
 
+/** The view of search usage that goes with the users a usage overview covers. */
+export const searchUsageViewFor = (visibleUserIds: readonly number[], currentUserId: string): SearchUsageView =>
+  visibleUserIds.some(id => String(id) !== currentUserId) ? 'all-by-user' : 'self-by-key';
+
 const userBucketId = (userId: number) => `user-${userId}`;
 
 const searchUsageForDisplay = (data: SearchUsageByKeyResponse | SearchUsageByUserResponse): SearchUsageResponse =>
@@ -87,34 +91,25 @@ export const loadUsagePageData = async (
   filters: UsageFilters,
   loadedAt: number,
   signal: AbortSignal,
-  knownVisibleUserIds?: readonly number[],
+  // Asked for alongside the overview, which then says whether it was the right one.
+  expectedSearchView: SearchUsageView,
 ) => {
   const { start, end } = dashboardFixedRangeQuery(range, loadedAt);
-  const searchViewFor = (ids: readonly number[] | undefined): SearchUsageView => ids?.some(id => String(id) !== currentUserId)
-    ? 'all-by-user'
-    : 'self-by-key';
   const loadSearch = (view: SearchUsageView) => callApi(() => api.api['search-usage'].$get({
     query: view === 'all-by-user'
       ? { start, end, include_user_metadata: '1', view }
       : { start, end, include_key_metadata: '1', view },
   }, { init: { signal } }));
-  let searchView = searchViewFor(knownVisibleUserIds);
-  let usageResult;
-  let searchResult;
-  if (knownVisibleUserIds === undefined) {
-    usageResult = await loadUsageOverview(range, groupBy, filters, loadedAt, signal);
-    searchView = searchViewFor(usageResult.data?.visibleUserIds);
+  let searchView = expectedSearchView;
+  const [usageResult, expectedSearch] = await Promise.all([
+    loadUsageOverview(range, groupBy, filters, loadedAt, signal),
+    loadSearch(searchView),
+  ]);
+  let searchResult = expectedSearch;
+  const currentSearchView = usageResult.data === undefined ? searchView : searchUsageViewFor(usageResult.data.visibleUserIds, currentUserId);
+  if (!signal.aborted && currentSearchView !== searchView) {
+    searchView = currentSearchView;
     searchResult = await loadSearch(searchView);
-  } else {
-    [usageResult, searchResult] = await Promise.all([
-      loadUsageOverview(range, groupBy, filters, loadedAt, signal),
-      loadSearch(searchView),
-    ]);
-    const currentSearchView = usageResult.data === undefined ? searchView : searchViewFor(usageResult.data.visibleUserIds);
-    if (!signal.aborted && currentSearchView !== searchView) {
-      searchView = currentSearchView;
-      searchResult = await loadSearch(searchView);
-    }
   }
   const searchData = searchResult.error ? null : searchResult.data;
   if (searchData !== null && (Array.isArray(searchData) || searchData.view !== searchView)) {

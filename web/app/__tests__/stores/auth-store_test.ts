@@ -17,7 +17,8 @@ vi.mock('../../src/api/client', async importOriginal => ({
 }));
 
 import { authFetch } from '../../src/api/client';
-import { getSessionToken, setSessionToken } from '../../src/auth/session';
+import { requireAdmin } from '../../src/auth/require-admin';
+import { getSessionToken, readStoredSession, setSessionToken } from '../../src/auth/session';
 import { useAuthStore } from '../../src/stores/auth-store';
 import { defaultUserPreferences } from '@floway-dev/gateway-contracts';
 import { stubLocalStorage } from '@floway-dev/web-lib/testing';
@@ -59,6 +60,39 @@ describe('auth store request ownership', () => {
 
     expect(useAuthStore.getState().session?.user).toEqual(newUser);
     expect(useAuthStore.getState().error).toEqual({ status: 503, message: 'Unavailable' });
+  });
+
+  it('answers with the remembered account while a request confirms it', async () => {
+    useAuthStore.getState().primeFromLogin({ token: 'current-token', user: oldUser });
+    let resolveRequest!: (value: unknown) => void;
+    mocks.getCurrentSession.mockReturnValue(new Promise(resolve => {
+      resolveRequest = resolve;
+    }));
+    const confirmed = useAuthStore.getState().refresh();
+
+    await expect(useAuthStore.getState().initialize()).resolves.toEqual(oldUser);
+
+    resolveRequest({ data: { user: newUser } });
+    await expect(confirmed).resolves.toEqual(newUser);
+    await expect(useAuthStore.getState().initialize()).resolves.toEqual(newUser);
+    expect(mocks.getCurrentSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('remembers the account for the next page load, for its own token only', () => {
+    useAuthStore.getState().primeFromLogin({ token: 'current-token', user: newUser });
+    expect(readStoredSession()).toEqual({ token: 'current-token', user: newUser });
+
+    setSessionToken('other-token');
+    expect(readStoredSession()).toBeNull();
+
+    useAuthStore.getState().clear();
+    expect(window.localStorage).toHaveLength(0);
+  });
+
+  it('turns nobody away on the strength of a remembered account', async () => {
+    useAuthStore.getState().primeFromLogin({ token: 'current-token', user: { ...oldUser, isAdmin: false } });
+    mocks.getCurrentSession.mockResolvedValue({ data: { user: oldUser } });
+    await expect(requireAdmin()).resolves.toBe(true);
   });
 
   it('does not let a stale 401 clear a newer token', async () => {

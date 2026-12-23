@@ -3,7 +3,14 @@ import type { StoreApi } from 'zustand';
 
 import { getCurrentSession, type AuthUser, type LoginResponse } from '../api/auth';
 import { api, callApiNoContent, type GlobalError } from '../api/client';
-import { clearSessionToken, getSessionToken, onSessionInvalidated, setSessionToken } from '../auth/session';
+import {
+  clearSessionToken,
+  getSessionToken,
+  onSessionInvalidated,
+  readStoredSession,
+  setSessionToken,
+  writeStoredSession,
+} from '../auth/session';
 import type { UserPreferences } from '@floway-dev/gateway-contracts';
 
 // ../auth/session.ts owns the token. The store holds only what the gateway
@@ -19,7 +26,13 @@ interface AuthStore {
   error: GlobalError | null;
   clear: () => void;
   logout: () => Promise<void>;
+  /**
+   * The account as last answered, without waiting for a request that may
+   * already be confirming it. ../routes/dashboard.tsx restarts the navigation
+   * when the confirmed account turns out to be another one.
+   */
   initialize: () => Promise<AuthUser | null>;
+  /** The account as the gateway answers for it now. */
   refresh: () => Promise<AuthUser | null>;
   primeFromLogin: (login: LoginResponse) => void;
   /** Writes preferences the server has already accepted into the cached user. */
@@ -49,11 +62,8 @@ const loadSession = (
   }
 
   const cached = sessionFor(get, token);
-  // The in-flight check comes first: a pending request keeps the previous user
-  // in place when the token is unchanged, so the cached-session fast path below
-  // would otherwise resolve a caller from an identity the request may replace.
-  if (sessionRequest?.token === token) return sessionRequest.promise;
   if (!force && cached) return Promise.resolve(cached.user);
+  if (sessionRequest?.token === token) return sessionRequest.promise;
 
   set({ session: cached, error: null });
   const requestId = {};
@@ -78,7 +88,10 @@ const loadSession = (
 };
 
 export const useAuthStore = create<AuthStore>((set, get) => ({
-  session: null,
+  // The account the previous page load ended with. Its loaders can ask for their
+  // data at once instead of one round trip later; the gateway authorizes each
+  // of those requests by the token, whatever this says.
+  session: readStoredSession<AuthSession>(),
   error: null,
 
   clear: () => {
@@ -116,5 +129,9 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     set({ session: { ...session, user: { ...session.user, preferences } } });
   },
 }));
+
+useAuthStore.subscribe(({ session }, previous) => {
+  if (session !== previous.session) writeStoredSession(session);
+});
 
 onSessionInvalidated(() => useAuthStore.getState().clear());

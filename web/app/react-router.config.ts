@@ -1,4 +1,8 @@
+import { join } from 'node:path';
+
 import type { Config } from '@react-router/dev/config';
+
+import { writePageFiles } from './page-files-script.ts';
 
 export default {
   // No runtime server rendering. The root route is still prerendered at build
@@ -20,4 +24,5 @@ export default {
   // Client output lands in dist/client, which wrangler's assets.directory and
   // the Docker web stage both read.
   buildDirectory: 'dist',
+  buildEnd: ({ reactRouterConfig }) => writePageFiles(join(reactRouterConfig.buildDirectory, 'client')),
 } satisfies Config;

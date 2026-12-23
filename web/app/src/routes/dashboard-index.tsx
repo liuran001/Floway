@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { api, callApi } from '../api/client';
 import { fetchRequestLogs, fetchRequestLogStats } from '../api/request-logs';
-import { getSiteSettings, getSystemStatus, type SystemStatus } from '../api/site-settings';
+import { getSystemStatus, type SystemStatus } from '../api/site-settings';
 import { dashboardFixedRangeQuery, type DashboardPreset } from '../components/monitoring/dashboard-time';
 import { OverviewAnnouncementCard } from '../components/overview/announcement-card';
 import { OverviewQuickConnectCard } from '../components/overview/quick-connect-card';
@@ -99,7 +99,6 @@ interface OverviewData {
   activeKeysCount: number | null;
   availableModelsCount: number | null;
   systemStatus: SystemStatus | null;
-  announcement: string | null;
   error: string | null;
   loadedAt: number;
 }
@@ -132,7 +131,6 @@ const loadOverviewSnapshot = async (params: {
     ttftP50Ms,
     keysRes,
     modelsRes,
-    siteRes,
     systemRes,
   ] = await Promise.all([
     fetchRequestLogStats({ view: scope, start_ms: startMs, end_ms: nowMs }, signal),
@@ -141,7 +139,6 @@ const loadOverviewSnapshot = async (params: {
     fetchOverviewTtftP50(range, scope, userId, nowMs, signal),
     callApi(() => api.api.keys.$get(undefined, signal ? { init: { signal } } : undefined)),
     callApi(() => api.api.models.$get({ query: {} }, signal ? { init: { signal } } : undefined)),
-    getSiteSettings(),
     isAdmin ? getSystemStatus() : Promise.resolve(null),
   ]);
 
@@ -161,7 +158,6 @@ const loadOverviewSnapshot = async (params: {
     activeKeysCount,
     availableModelsCount,
     systemStatus: systemRes && !systemRes.error ? systemRes.data : null,
-    announcement: siteRes.error ? null : (siteRes.data.announcement ?? null),
     error: statsRes.error?.message ?? recentRes.error?.message ?? null,
     loadedAt: nowMs,
   };
@@ -213,8 +209,7 @@ function KpiCard({
 export default function DashboardIndex({ loaderData }: Route.ComponentProps) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const storeAnnouncement = useSiteSettingsStore(state => state.announcement);
-  const storeLoaded = useSiteSettingsStore(state => state.loaded);
+  const announcement = useSiteSettingsStore(state => state.announcement);
 
   const [scope, setScope] = useState<OverviewScope>(loaderData.isAdmin ? 'all' : 'self');
   const [range, setRange] = useState<DashboardPreset>('today');
@@ -281,7 +276,6 @@ export default function DashboardIndex({ loaderData }: Route.ComponentProps) {
     : '100.0';
   const totalTokens = stats ? stats.totalInputTokens + stats.totalOutputTokens : 0;
   const rangeLabel = t(`overview.range.${range}`);
-  const effectiveAnnouncement = storeLoaded ? storeAnnouncement : data.announcement;
   const tokenBreakdownText = stats
     ? t('overview.kpi.tokenBreakdown', {
         input: formatCompactCount(stats.totalInputTokens, locale),
@@ -344,7 +338,7 @@ export default function DashboardIndex({ loaderData }: Route.ComponentProps) {
         </OutcomeMessageBar>
       )}
 
-      <OverviewAnnouncementCard announcement={effectiveAnnouncement} isAdmin={loaderData.isAdmin} />
+      <OverviewAnnouncementCard announcement={announcement} isAdmin={loaderData.isAdmin} />
 
       <div className="grid grid-cols-4 gap-3 max-[1100px]:grid-cols-2 max-[560px]:grid-cols-1">
         <KpiCard

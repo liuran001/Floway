@@ -1,7 +1,7 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { startPageFiles, type PageFiles } from './src/page-files.ts';
+import { startPage, type PageFiles } from './src/page-files.ts';
 import { SUPPORTED_LANGUAGES as supportedLanguages } from '@floway-dev/gateway-contracts';
 
 /** What React Router writes about a route into the client's manifest. */
@@ -49,7 +49,7 @@ export const withPageFiles = (html: string, table: PageFiles): string => {
   // Ahead of the stylesheet, which a script after it would wait for. It takes
   // itself out so that hydration finds the document as it was prerendered.
   return html.replace(anchor, () =>
-    `${anchor}<script>(${startPageFiles})(${JSON.stringify(table).replaceAll('<', '\\u003c')});document.currentScript.remove()</script>`);
+    `${anchor}<script>(${startPage})(${JSON.stringify(table).replaceAll('<', '\\u003c')});document.currentScript.remove()</script>`);
 };
 
 /** Writes the table and its script into the built index.html. */

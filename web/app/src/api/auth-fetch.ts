@@ -3,6 +3,7 @@ import {
   getSessionToken,
   invalidateSession,
 } from '../auth/session';
+import { takeEarlyResponse } from '../page-files';
 
 export const authFetch = async (
   input: RequestInfo | URL,
@@ -12,7 +13,7 @@ export const authFetch = async (
   const token = getSessionToken();
   if (token) headers.set(flowaySessionHeader, token);
 
-  const response = await fetch(input, { ...init, headers });
+  const response = await (takeEarlyResponse(input, init, token) ?? fetch(input, { ...init, headers }));
   if (response.status === 401) {
     invalidateSession(token);
   }

@@ -3,8 +3,8 @@
 // Left to itself the browser learns of them one layer at a time: the document
 // names the shell, the shell picks the page and the locale, the page names what
 // it imports, and every layer costs a round trip. ../page-files-script.ts
-// writes the whole table into index.html instead, together with
-// `startPageFiles`, which asks for the opened page's files next to the shell's.
+// writes the whole table into index.html instead, together with `startPage`,
+// which asks for the opened page's files next to the shell's.
 export interface PageFiles {
   /** Served paths; `pages` and `locales` index into it. */
   files: readonly string[];
@@ -17,7 +17,14 @@ declare global {
   interface Window {
     // Absent under the dev server, which serves modules rather than files.
     __flowayPageFiles?: PageFiles;
+    __flowayEarlyRequests?: EarlyRequests;
   }
+}
+
+/** What every page load asks the gateway first, under the token it was asked with. */
+export interface EarlyRequests {
+  token: string | null;
+  responses: Map<string, Promise<Response>>;
 }
 
 /**
@@ -25,9 +32,19 @@ declare global {
  * nothing outside itself. What it guesses about the visitor only decides which
  * files are asked for early.
  */
-export function startPageFiles(table: PageFiles): void {
+export function startPage(table: PageFiles): void {
   window.__flowayPageFiles = table;
-  const signedIn = localStorage.getItem('floway-token') !== null;
+  const token = localStorage.getItem('floway-token');
+  const signedIn = token !== null;
+  const responses = new Map<string, Promise<Response>>();
+  for (const path of ['/api/site-settings', signedIn ? '/auth/me' : '/api/oauth/providers']) {
+    const response = fetch(path, signedIn ? { headers: { 'x-floway-session': token } } : {});
+    // Whoever takes it hears of the failure; nobody has to take it.
+    response.catch(() => {});
+    responses.set(path, response);
+  }
+  window.__flowayEarlyRequests = { token, responses };
+
   let path = location.pathname.replace(/(.)\/+$/, '$1');
   // Where the route guards are about to send this visitor.
   if (path === '/' && signedIn) path = '/dashboard';
@@ -45,6 +62,15 @@ export function startPageFiles(table: PageFiles): void {
     document.head.append(link);
   }
 }
+
+/** The answer to a request that `startPage` has already sent, once. */
+export const takeEarlyResponse = (input: RequestInfo | URL, init: RequestInit | undefined, token: string | null): Promise<Response> | undefined => {
+  const early = window.__flowayEarlyRequests;
+  if (!early || early.token !== token || typeof input !== 'string' || (init?.method ?? 'GET') !== 'GET') return undefined;
+  const response = early.responses.get(input);
+  early.responses.delete(input);
+  return response;
+};
 
 interface NetworkInformation {
   readonly saveData?: boolean;

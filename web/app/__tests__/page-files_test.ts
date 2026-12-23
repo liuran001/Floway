@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { pageFilesOf, withPageFiles, type ManifestRoute } from '../page-files-script';
-import { preloadPagesWhenIdle, startPageFiles } from '../src/page-files';
+import { authFetch } from '../src/api/auth-fetch';
+import { preloadPagesWhenIdle, startPage } from '../src/page-files';
 import { normalizeLanguage } from '@floway-dev/web-i18n';
 import { stubLocalStorage } from '@floway-dev/web-lib/testing';
 
@@ -27,9 +28,15 @@ const requested = (): (string | null)[] =>
 
 describe('page files', () => {
   stubLocalStorage();
-  beforeEach(() => { document.head.innerHTML = ''; });
+  const fetched = vi.fn(async (path: string, _init: RequestInit) => new Response(path));
+  beforeEach(() => {
+    document.head.innerHTML = '';
+    fetched.mockClear();
+    vi.stubGlobal('fetch', fetched);
+  });
   afterEach(() => {
     delete window.__flowayPageFiles;
+    delete window.__flowayEarlyRequests;
     window.history.replaceState(null, '', '/');
     vi.unstubAllGlobals();
   });
@@ -37,7 +44,7 @@ describe('page files', () => {
   const open = (path: string, language = 'en-US'): (string | null)[] => {
     window.history.replaceState(null, '', path);
     vi.stubGlobal('navigator', { language });
-    startPageFiles(table);
+    startPage(table);
     return requested();
   };
 
@@ -68,6 +75,23 @@ describe('page files', () => {
     document.head.innerHTML = '';
     localStorage.setItem('floway-session', JSON.stringify({ token: 'token', user: { preferences: { language: 'zh-Hans' } } }));
     expect(open('/').slice(-2)).toEqual(['/assets/en.js', '/assets/zh.js']);
+  });
+
+  it('hands each early answer to the first request for it', async () => {
+    localStorage.setItem('floway-token', 'token');
+    open('/dashboard');
+    expect(fetched.mock.calls).toEqual(['/api/site-settings', '/auth/me'].map(path => [path, { headers: { 'x-floway-session': 'token' } }]));
+
+    expect(await (await authFetch('/auth/me', { method: 'GET' })).text()).toBe('/auth/me');
+    expect(fetched).toHaveBeenCalledTimes(2);
+    await authFetch('/auth/me', { method: 'GET' });
+    expect(fetched).toHaveBeenCalledTimes(3);
+    await authFetch('/api/site-settings', { method: 'PUT' });
+    expect(fetched).toHaveBeenCalledTimes(4);
+
+    localStorage.setItem('floway-token', 'other');
+    await authFetch('/api/site-settings');
+    expect(fetched).toHaveBeenCalledTimes(5);
   });
 
   it('fetches every other page once the browser is idle', () => {

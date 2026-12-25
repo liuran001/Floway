@@ -50,5 +50,12 @@ export const useChartFrame = makeStyles({
     '& .fui-PopoverSurface': {
       ...chartCalloutStyle,
     },
+    // Over the inline size and opacity of ./point-markers.tsx.
+    '& circle[data-chart-point-active]': {
+      fill: 'var(--colorNeutralBackground1)',
+      opacity: '1 !important',
+      r: '3px !important',
+      strokeWidth: '1.5px !important',
+    },
   },
 });

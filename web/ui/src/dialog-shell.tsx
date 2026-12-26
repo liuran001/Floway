@@ -1,5 +1,5 @@
 import type { DialogProps } from '@fluentui/react-components';
-import type { ReactNode } from 'react';
+import { useEffect, useInsertionEffect, useRef, type ReactNode } from 'react';
 
 import { ScrollArea } from './scroll-area';
 import { Dialog, DialogBody, DialogContent, DialogSurface, mergeClasses } from '@floway-dev/web-winui';
@@ -10,6 +10,42 @@ import { Dialog, DialogBody, DialogContent, DialogSurface, mergeClasses } from '
 const surfaceWidthClasses = {
   standard: '',
   editor: 'floway-dialog-shell--editor',
+};
+
+const SURFACE_SELECTOR = '[role="dialog"], [role="alertdialog"]';
+
+// ContentDialog saves the focused element as it opens and focuses it again as it
+// starts to close:
+// https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/dxaml/xcp/dxaml/lib/ContentDialog_Partial.cpp#L580-L596
+// https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/dxaml/xcp/dxaml/lib/ContentDialog_Partial.cpp#L1984-L1995
+//
+// Fluent does it only for a dialog opened by a DialogTrigger. Without it a
+// dialog that another one was opened from stays inactive for Tabster, which then
+// takes the focus out of it 100 ms after a click on anything in it.
+const useFocusReturn = (open: boolean) => {
+  const opener = useRef<{ element: HTMLElement; surface: HTMLElement | null } | null>(null);
+  // Runs before React applies autoFocus and Fluent focuses the surface, both of
+  // which have happened by the time of any other effect of this component.
+  useInsertionEffect(() => {
+    if (!open) return;
+    const element = document.activeElement;
+    opener.current = element instanceof HTMLElement && element !== document.body
+      ? { element, surface: element.closest<HTMLElement>(SURFACE_SELECTOR) }
+      : null;
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    return () => {
+      const { activeElement } = document;
+      // Focus that has already gone on to the page stays there. In another
+      // dialog it has not: that one is closing along with this one.
+      if (activeElement !== null && activeElement !== document.body && activeElement.closest(SURFACE_SELECTOR) === null) return;
+      const { element, surface } = opener.current ?? {};
+      element?.focus({ preventScroll: true });
+      // The opener may be gone or disabled by now; its dialog is still there.
+      if (surface && document.activeElement !== element) surface.focus({ preventScroll: true });
+    };
+  }, [open]);
 };
 
 // Fluent can only animate a dialog out while the surface is still mounted, so
@@ -32,6 +68,7 @@ export function DialogShell({ actions, children, onExited, onOpenChange, onSubmi
   title: ReactNode;
   width?: keyof typeof surfaceWidthClasses | undefined;
 }) {
+  useFocusReturn(open);
   return (
     <Dialog
       open={open}

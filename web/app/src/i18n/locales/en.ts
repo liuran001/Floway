@@ -1398,7 +1398,7 @@ const en = {
       upstreamKind: 'Upstream type',
       upstreamId: 'Upstream ID',
       upstreamCall: 'Upstream call',
-      callOption: 'Call {{number}} of {{count}} · {{method}} {{status}}',
+      callOption: 'Call {{number}} of {{count}} ({{method}} {{status}})',
       upstreamRequest: 'Upstream request',
       upstreamResponse: 'Upstream response',
       metadata: 'Details',

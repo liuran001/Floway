@@ -556,12 +556,7 @@ function UpstreamDetailsCell({ record }: { record: ListedUpstreamRecord }) {
     // Fluent stacks the two lines with no gap at all, which leaves the second
     // reading as a wrapped continuation of the first rather than as its own
     // line. One step of the vertical ramp separates them.
-    //
-    // The same step below, because `truncate` has Fluent clip the layout's
-    // content box, and each ring on that line is set on the cap height of the
-    // text beside it -- which carries the ring under the baseline by more than
-    // the font's own descent, and into the clip.
-    description={{ children: <UpstreamSignals record={record} />, className: 'py-[var(--spacingVerticalXXS)]' }}
+    description={{ children: <UpstreamSignals record={record} />, className: 'pt-[var(--spacingVerticalXXS)]' }}
     truncate
   >
     <TruncationTooltip content={summary} relationship="label">
@@ -618,7 +613,7 @@ function UpstreamsTable({
   return (
     <ScrollArea axes="horizontal" className="min-w-0">
       <Table aria-label={t('upstreams.table.title')} className={mergeClasses('min-w-[900px]', styles.narrowTable)}>
-        <TableColumns widths={['96px', '200px', null, '140px', '90px', tableActionsWidth(5)]} />
+        <TableColumns widths={['96px', '200px', null, '160px', '90px', tableActionsWidth(5)]} />
         <TableHeader>
           <TableRow>
             <TableHeaderCell>{t('upstreams.table.priority')}</TableHeaderCell>
@@ -740,10 +735,10 @@ function UpstreamSegment({
             <ReorderHandle {...reorder.handleProps(segment.movable ? index : -1)} label={t('upstreams.actions.reorder', { name: record.name })} />
           </div>
         </TableCell>
-        <TableCell className="overflow-hidden">
+        <TableCell className="overflow-x-clip">
           <UpstreamBadge label={record.name} to={canView || canEdit ? upstreamEditorPath(record) : undefined} upstream={record} />
         </TableCell>
-        <TableCell className="overflow-hidden"><UpstreamDetailsCell record={record} /></TableCell>
+        <TableCell className="overflow-x-clip py-2"><UpstreamDetailsCell record={record} /></TableCell>
         <TableCell><ModelStatus count={record.modelsCache.modelCount} record={record} /></TableCell>
         <TableCentredCell>
           <Switch aria-label={t('upstreams.actions.toggle', { name: record.name })} checked={pendingEnabled?.id === record.id ? pendingEnabled.enabled : record.enabled}
@@ -819,7 +814,7 @@ function ModelStatus({
     <Tooltip content={detail} relationship="description">
       <span className="winui-focus-rect inline-flex items-center gap-1.5 min-w-0 w-fit max-w-full" tabIndex={0}>
         {icon}
-        <Text size={300} className={labelClassName} wrap={false}>
+        <Text size={300} className={labelClassName} truncate wrap={false}>
           {label}
         </Text>
       </span>

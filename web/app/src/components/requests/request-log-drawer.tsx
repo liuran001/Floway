@@ -5,20 +5,14 @@ import {
 } from '@fluentui/react-icons';
 import { useEffect, useState } from 'react';
 
-import { abortOptions, api, callApi } from '../../api/client';
 import { fetchRequestLogDetail } from '../../api/request-logs';
 import { useTranslation } from '../../i18n/translation';
 import { ensureUpstreamKindsResolved } from '../../upstreams';
 import { UpstreamBadge } from '../upstreams/upstream-kind-badge';
 import { RequestDetailPanel } from './detail';
+import { EMPTY_RECORD_DETAIL, loadRecordDetailOffThread, type LoadedRecordDetail } from './record-detail-client';
 import { formatUsdCost } from './request-logs-stats';
-import {
-  collectKindFromTargetApi,
-  collectStream,
-  detectCollectKind,
-  type CollectedStream,
-} from './stream-render';
-import type { DumpRecord, RequestLogDetail } from '@floway-dev/gateway-contracts';
+import type { RequestLogDetail } from '@floway-dev/gateway-contracts';
 import { useLocale } from '@floway-dev/web-i18n';
 import { dateTime, formatBytes, formatCount, formatDuration, NO_READING, useMediaQuery } from '@floway-dev/web-lib';
 import {
@@ -49,41 +43,8 @@ import {
 
 interface LoadedDumpState {
   recordId: string;
-  record: DumpRecord | null;
-  collected: CollectedStream | null;
-  upstreamCollected: CollectedStream | null;
-  error: string | null;
+  detail: LoadedRecordDetail;
 }
-
-const loadDumpForLog = async (
-  keyId: string,
-  recordId: string,
-  signal: AbortSignal,
-): Promise<LoadedDumpState> => {
-  const result = await callApi(() => api.api.dump.keys[':keyId'].records[':recordId'].$get(
-    { param: { keyId, recordId } },
-    abortOptions(signal),
-  ));
-  if (signal.aborted) {
-    return { recordId, record: null, collected: null, upstreamCollected: null, error: null };
-  }
-  const record = result.data ?? null;
-  const collectKind = record ? detectCollectKind(record.meta.path) : null;
-  const streamEvents = record?.response.body.type === 'stream' ? record.response.body.events : [];
-  const collected = collectKind && streamEvents.length ? await collectStream(collectKind, streamEvents) : null;
-  const upstreamCollectKind = record?.meta.targetApi ? collectKindFromTargetApi(record.meta.targetApi) : null;
-  const upstreamStreamEvents = record?.response.upstream?.body.type === 'stream' ? record.response.upstream.body.events : [];
-  const upstreamCollected = upstreamCollectKind && upstreamStreamEvents.length
-    ? await collectStream(upstreamCollectKind, upstreamStreamEvents)
-    : null;
-  return {
-    recordId,
-    record,
-    collected,
-    upstreamCollected,
-    error: result.error?.message ?? null,
-  };
-};
 
 function CopyIdButton({ value }: { value: string }) {
   const { t } = useTranslation();
@@ -176,9 +137,9 @@ export function RequestLogDrawer({
     if (tab !== 'payload' || !detail || !detail.dumpAvailable) return;
     if (dumpState?.recordId === detail.id) return;
     const controller = new AbortController();
-    void loadDumpForLog(detail.keyId, detail.id, controller.signal).then(loaded => {
+    void loadRecordDetailOffThread(detail.keyId, detail.id, controller.signal).then(loaded => {
       if (controller.signal.aborted) return;
-      setDumpState(loaded);
+      setDumpState({ recordId: detail.id, detail: loaded });
     });
     return () => controller.abort();
   }, [detail, dumpState?.recordId, tab]);
@@ -382,10 +343,7 @@ export function RequestLogDrawer({
     ) : (
       <div className="flex-1 min-h-0 overflow-hidden">
         <RequestDetailPanel
-          collected={dumpState?.collected ?? null}
-          upstreamCollected={dumpState?.upstreamCollected ?? null}
-          error={dumpState?.error ?? null}
-          record={dumpState?.record ?? null}
+          detail={dumpState?.detail ?? EMPTY_RECORD_DETAIL}
           recordId={detail.id}
           retainLastRecord={false}
         />

@@ -1,4 +1,4 @@
-import type { TextValue } from '@floway-dev/json-shared';
+import { readSafeJsonInteger, type TextValue } from '@floway-dev/json-shared';
 import {
   decodeOpenAIChatCompletionsStream,
   isOpenAIChatCompletionsErrorEvent,
@@ -65,7 +65,7 @@ const restoreScalarDeltaText = (event: OpenAIChatCompletionsStreamEvent): OpenAI
 // https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/
 // https://platform.openai.com/docs/api-reference/chat/create#chat_create-stream_options
 export const decodeCloudflareChatCompletionsStream: DecodeProtocolStreamFn<'openaiChatCompletions'> = ({ req }) => {
-  const expectedChoices = req.payload.n ?? 1;
+  const expectedChoices = readSafeJsonInteger(req.payload.n) ?? 1;
   return async function* (frames, signal) {
     let totals: { readonly usage: OpenAIChatCompletionsUsageEx; readonly chunk: OpenAIChatCompletionsStreamEvent } | null = null;
     for await (const item of decodeOpenAIChatCompletionsStream(frames, { signal, expectedChoices })) {

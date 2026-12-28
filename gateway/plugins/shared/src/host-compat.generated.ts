@@ -705,7 +705,7 @@ export const HOST_COMPAT_TABLE: HostCompatTable = {
       useLocale: '4769768782',
     },
     '@floway-dev/web-lib': {
-      '*': 'cfedcf2825',
+      '*': '2fecb1ea2e',
       DARK_SCHEME_QUERY: '79be0e4dbe',
       HUE_RAIL_GRADIENT: 'c80ff8e198',
       NO_READING: 'bed8bfb37e',
@@ -778,7 +778,7 @@ export const HOST_COMPAT_TABLE: HostCompatTable = {
       whenLayoutRests: '0ad55283aa',
     },
     '@floway-dev/web-ui': {
-      '*': '8ede90c4aa',
+      '*': 'a14d833959',
       AppLoadingScreen: '972b2ce565',
       BackNavigationButton: '51401ecb41',
       CHECKBOX_LIST_CLASS: '68bb765d81',

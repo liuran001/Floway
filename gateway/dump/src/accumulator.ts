@@ -8,23 +8,26 @@
 import type { DumpBroker } from './broker.ts';
 import { createHttpCapture } from './http-capture.ts';
 import { getDumpBroker, getDumpStore } from './registry.ts';
-import type { DumpStore } from './store-contract.ts';
-import { bytesToStream, readStreamBytes } from './stream.ts';
+import type { DumpBodyWriter, DumpSpillSession, DumpStore } from './store-contract.ts';
 import { ulid } from './ulid.ts';
+import { contentTypeOf } from './wire.ts';
 import {
   computeUsageDetailCost,
   decimalUsdToNanodollars,
   outputTokenQuantity,
   sumInputTokenQuantities,
+  type DumpBlobBody,
+  type DumpBody,
   type DumpErrorMeta,
   type DumpMetadata,
+  type DumpRecordId,
+  type DumpRequestBody,
   type DumpStreamEvent,
   type DumpTargetApi,
   type DumpUpstreamRef,
   type DumpWriteExchange,
   type DumpWriteRecord,
   type MeteredModelIdentity,
-  type PreparedDumpRequestBody,
   type RequestLogAdminMeta,
   type RequestLogFailoverAttempt,
   type RequestLogOperation,
@@ -41,6 +44,8 @@ import { getRepo } from '@floway-dev/gateway-repo';
 import type { ProtocolFrame } from '@floway-dev/protocols/common';
 import type { HttpCapture } from '@floway-dev/upstream';
 
+const EMPTY_BYTES = new Uint8Array(0);
+
 export interface DumpUpstreamLookup {
   readonly upstreams: {
     getById(id: string): Promise<DumpUpstreamRef | null>;
@@ -56,8 +61,17 @@ interface DumpRequestSnapshot {
   readonly method: string;
   readonly path: string;
   readonly headers: ReadonlyArray<readonly [string, string]>;
-  readonly bodyByteLength: number;
-  readonly streamError: string | null;
+  readonly bodyByteLength?: number;
+  readonly streamError?: string | null;
+}
+
+// Handle returned by `DumpAccumulator.beginRequestBody` so HTTP hosts stream
+// inbound chunks into dump storage without touching spill sessions or error
+// isolation directly.
+export interface DumpInboundRequestHandle {
+  write(chunk: Uint8Array): Promise<void>;
+  finish(byteLength: number): Promise<void>;
+  fail(error: unknown, streamError: string): Promise<void>;
 }
 
 interface DumpResponseCaptureInput {
@@ -66,6 +80,7 @@ interface DumpResponseCaptureInput {
   readonly rawCaptured: boolean;
   readonly streamed?: boolean;
   readonly bytes: Uint8Array;
+  readonly encoding?: DumpBody['encoding'];
   readonly payloadBytes: number;
   readonly streamError: string | null;
 }
@@ -135,19 +150,32 @@ const deriveErrorSummary = (
   return status !== null ? `HTTP ${status}` : 'Request failed';
 };
 
+const isBlobEmpty = (body: DumpBlobBody): boolean =>
+  body.kind === 'bytes' ? body.bytes.byteLength === 0 : body.byteLength === 0;
+
+const settleHandled = <T>(promise: Promise<T>): Promise<T> => {
+  void promise.catch(() => {});
+  return promise;
+};
+
 // Per-request telemetry & optional payload dump collector.
 // When `capturePayloads` is false, zero request/response bytes or SSE frames
 // are buffered — only lightweight scalar fields are retained for `request_logs`.
 const EMPTY_EXCHANGES: readonly DumpWriteExchange[] = Object.freeze([]);
 
 export class DumpAccumulator {
+  // Shared by the request log row and the dump record.
+  readonly recordId: DumpRecordId;
   readonly capturePayloads: boolean;
   readonly requestLogEnabled: boolean;
   private readonly mutableExchanges: DumpWriteExchange[] | null;
+  private readonly session: DumpSpillSession | null;
   private readonly httpCaptureSession: ReturnType<typeof createHttpCapture> | null;
   readonly httpCapture: HttpCapture | undefined;
   private events: DumpStreamEvent[] | null = null;
   private _sentPayloadBytes = 0;
+  private requestByteLength: number;
+  private requestStreamError: string | null;
   private requestedModelName: string | null = null;
   private model: string | null = null;
   private upstreamId: string | null = null;
@@ -167,7 +195,9 @@ export class DumpAccumulator {
   private failoverAttempts: RequestLogFailoverAttempt[] | null = null;
   private errorMeta: DumpErrorMeta | null = null;
   private attemptUpstreamErrorId: string | null = null;
-  private readonly preparedRequestBody: Promise<PreparedDumpRequestBody> | null;
+  private capturedRequestBody: Promise<DumpRequestBody>;
+  // Pre-translation (target-protocol) view. Populated only on translated turns;
+  // stays empty on native turns.
   private upstreamEvents: DumpStreamEvent[] | null = null;
   private upstreamTargetApi: DumpTargetApi | null = null;
   private upstreamApiErrorEnvelope: { status: number; headers: Array<[string, string]>; body: Uint8Array | null } | null = null;
@@ -176,33 +206,107 @@ export class DumpAccumulator {
   constructor(
     private readonly apiKey: { readonly id: string },
     private readonly requestSnapshot: DumpRequestSnapshot,
-    requestBody: Uint8Array,
+    requestBody: Uint8Array | null,
     private readonly startedAt: number,
     private readonly bindings: DumpAccumulatorBindings = {},
   ) {
+    this.recordId = ulid(startedAt);
     this.capturePayloads = bindings.capturePayloads ?? true;
     this.requestLogConfig = bindings.requestLog ?? null;
     this.requestLogEnabled = this.requestLogConfig?.enabled === true;
+    this.requestByteLength = requestSnapshot.bodyByteLength ?? (requestBody?.byteLength ?? 0);
+    this.requestStreamError = requestSnapshot.streamError ?? null;
+    this.capturedRequestBody = Promise.resolve({ kind: 'bytes', bytes: EMPTY_BYTES });
 
     if (this.capturePayloads) {
+      this.session = this.store().createSession(apiKey.id, this.recordId, startedAt);
+      // When the caller hands over an eager buffer (e.g. WebSocket turns), start
+      // capture immediately; streaming HTTP hosts pass `null` and drive
+      // `beginRequestBody()` or `captureRequestBytes()`.
+      if (requestBody !== null) {
+        this.capturedRequestBody = settleHandled(this.session.captureRequestBytes(requestBody, contentTypeOf(requestSnapshot.headers)));
+      }
       this.mutableExchanges = [];
-      this.httpCaptureSession = createHttpCapture(this.mutableExchanges);
+      this.httpCaptureSession = createHttpCapture(this.mutableExchanges, this.session);
       this.httpCapture = this.httpCaptureSession.capture;
-      this.preparedRequestBody = this.store().prepareRequestBody(requestBody);
-      // Preparation starts eagerly and is awaited at terminal persistence. Mark
-      // a rejection handled immediately so a long upstream wait cannot surface
-      // it as an unhandled promise before `writeCaptured()` records the dump failure.
-      void this.preparedRequestBody.catch(() => {});
     } else {
+      this.session = null;
       this.mutableExchanges = null;
       this.httpCaptureSession = null;
       this.httpCapture = undefined;
-      this.preparedRequestBody = null;
     }
   }
 
   get exchanges(): readonly DumpWriteExchange[] {
     return this.mutableExchanges ?? EMPTY_EXCHANGES;
+  }
+
+  // Streams inbound request chunks into dump storage, isolating any dump-sink
+  // failure onto `capturedRequestBody` so the main request path is unaffected.
+  // Without payload capture only the length and a read failure are kept.
+  beginRequestBody(contentType: string): DumpInboundRequestHandle {
+    let writer: DumpBodyWriter<DumpRequestBody> | null = this.session?.createRequestWriter(contentType) ?? null;
+    let writerFailure: { readonly value: unknown } | null = null;
+
+    return {
+      write: async (chunk: Uint8Array): Promise<void> => {
+        if (writer === null || chunk.byteLength === 0) return;
+        try {
+          await writer.write(chunk);
+        } catch (error) {
+          writerFailure = { value: error };
+          const failedWriter = writer;
+          writer = null;
+          await failedWriter.abort(error).catch(() => {});
+        }
+      },
+      finish: async (byteLength: number): Promise<void> => {
+        this.requestByteLength = byteLength;
+        if (writerFailure !== null) {
+          this.capturedRequestBody = settleHandled(Promise.reject(writerFailure.value));
+          return;
+        }
+        if (writer === null) return;
+        const active = writer;
+        writer = null;
+        try {
+          this.capturedRequestBody = Promise.resolve(await active.finish());
+        } catch (error) {
+          this.capturedRequestBody = settleHandled(Promise.reject(error));
+        }
+      },
+      fail: async (error: unknown, streamError: string): Promise<void> => {
+        this.requestByteLength = 0;
+        this.requestStreamError = streamError;
+        if (writer !== null) {
+          const active = writer;
+          writer = null;
+          await active.abort(error).catch(() => {});
+        }
+        await this.session?.discard().catch(() => {});
+        this.capturedRequestBody = Promise.resolve({ kind: 'bytes', bytes: EMPTY_BYTES });
+      },
+    };
+  }
+
+  // Captures a buffered inbound request (such as multipart), awaiting spill
+  // completion before the caller parses it while isolating dump-sink failures.
+  async captureRequestBytes(bytes: Uint8Array, contentType: string, streamError: string | null): Promise<void> {
+    this.requestByteLength = bytes.byteLength;
+    this.requestStreamError = streamError;
+    if (this.session === null) return;
+    const capture = settleHandled(this.session.captureRequestBytes(bytes, contentType));
+    this.capturedRequestBody = capture;
+    await capture.catch(() => {});
+  }
+
+  // Retires and deletes any staged files belonging to this request when it
+  // terminates without calling `writeCaptured` (e.g. client abort before
+  // response headers).
+  async discard(): Promise<void> {
+    await this.httpCaptureSession?.finalize().catch(() => {});
+    await this.capturedRequestBody.catch(() => {});
+    await this.session?.discard();
   }
 
   private repo(): DumpUpstreamLookup {
@@ -359,11 +463,8 @@ export class DumpAccumulator {
 
   async writeAborted(status = 499): Promise<void> {
     if (!this.requestLogEnabled || this.requestLogConfig === null) return;
-    const completedAt = Date.now();
-    const recordId = ulid(completedAt);
     await this.insertRequestLog({
-      recordId,
-      completedAt,
+      completedAt: Date.now(),
       status,
       streamed: false,
       payloadBytes: 0,
@@ -373,21 +474,48 @@ export class DumpAccumulator {
     });
   }
 
+  // Persists a response whose bytes were already captured inside the host's
+  // single ReadableStream or WebSocket turn (no `response.body.tee()`).
   async writeCaptured(response: DumpResponseCaptureInput): Promise<void> {
-    if (this.httpCaptureSession !== null) {
-      await this.httpCaptureSession.finalize();
-    }
+    await this.httpCaptureSession?.finalize();
 
     const completedAt = Date.now();
-    const recordId = ulid(completedAt);
     const ttftMs = response.streamed === true ? this.ttftMs : null;
     const resolvedUpstreamId = this.upstreamId ?? this.exchanges.at(-1)?.upstreamId ?? null;
+    // Precedence: an explicit error stamp from pipeline execution wins;
+    // otherwise a request-body read failure (operator-side payload didn't
+    // arrive intact) outranks a response-body read failure. Both stream-
+    // read failures surface as `kind: 'failed'`.
     const effectiveError: DumpErrorMeta | null = this.errorMeta
-      ?? (this.requestSnapshot.streamError !== null ? { kind: 'failed', reason: this.requestSnapshot.streamError } : null)
+      ?? (this.requestStreamError !== null ? { kind: 'failed', reason: this.requestStreamError } : null)
       ?? (response.streamError !== null ? { kind: 'failed', reason: response.streamError } : null);
 
-    let dumpWritten = false;
-    if (this.capturePayloads && this.preparedRequestBody !== null) {
+    if (this.capturePayloads) {
+      await this.writeDump(response, { completedAt, ttftMs, resolvedUpstreamId, effectiveError });
+    }
+
+    if (this.requestLogEnabled && this.requestLogConfig !== null) {
+      await this.insertRequestLog({
+        completedAt,
+        status: response.status,
+        streamed: response.streamed === true,
+        payloadBytes: response.payloadBytes,
+        errorMeta: effectiveError,
+        aborted: false,
+        hasDump: this.capturePayloads,
+        resolvedUpstreamId,
+        ttftMs,
+      });
+    }
+  }
+
+  private async writeDump(response: DumpResponseCaptureInput, { completedAt, ttftMs, resolvedUpstreamId, effectiveError }: {
+    readonly completedAt: number;
+    readonly ttftMs: number | null;
+    readonly resolvedUpstreamId: string | null;
+    readonly effectiveError: DumpErrorMeta | null;
+  }): Promise<void> {
+    try {
       const responseBody: StoredDumpResponseBody = this.events !== null && this.events.length > 0
         ? { type: 'stream', events: this.events }
         : response.bytes.byteLength > 0 || response.streamError !== null
@@ -395,7 +523,7 @@ export class DumpAccumulator {
           : { type: 'none' };
 
       const meta: DumpMetadata = {
-        id: recordId,
+        id: this.recordId,
         startedAt: this.startedAt,
         completedAt,
         method: this.requestSnapshot.method,
@@ -405,7 +533,7 @@ export class DumpAccumulator {
         model: this.model,
         inputTokens: this.inputTokens,
         outputTokens: this.outputTokens,
-        requestBytes: this.requestSnapshot.bodyByteLength,
+        requestBytes: this.requestByteLength,
         responseBytes: response.payloadBytes,
         durationMs: completedAt - this.startedAt,
         ttftMs,
@@ -413,14 +541,19 @@ export class DumpAccumulator {
         targetApi: this.upstreamTargetApi,
       };
 
-      const upstream = await this.buildTranslatedUpstreamView();
+      const upstream = this.buildTranslatedUpstreamView();
 
+      // Commit the row before publishing so subscribers fetching detail off the meta frame find it.
       const record: DumpWriteRecord = {
         capture: {
           exchanges: this.mutableExchanges ?? [],
           ...(response.rawCaptured ? {
             response: {
-              body: { byteLength: response.bytes.byteLength, open: () => bytesToStream(response.bytes) },
+              body: {
+                kind: 'bytes',
+                bytes: response.bytes,
+                ...(response.encoding === undefined ? {} : { encoding: response.encoding }),
+              },
               complete: response.streamError === null,
               error: response.streamError,
             },
@@ -431,7 +564,7 @@ export class DumpAccumulator {
           method: this.requestSnapshot.method,
           path: this.requestSnapshot.path,
           headers: this.requestSnapshot.headers.map(([k, v]) => [k, v]),
-          body: await this.preparedRequestBody,
+          body: await this.capturedRequestBody,
         },
         response: {
           status: response.status,
@@ -442,27 +575,15 @@ export class DumpAccumulator {
       };
       await this.store().put(this.apiKey.id, record);
       await this.broker().publish(this.apiKey.id, meta);
-      dumpWritten = true;
-    }
-
-    if (this.requestLogEnabled && this.requestLogConfig !== null) {
-      await this.insertRequestLog({
-        recordId,
-        completedAt,
-        status: response.status,
-        streamed: response.streamed === true,
-        payloadBytes: response.payloadBytes,
-        errorMeta: effectiveError,
-        aborted: false,
-        hasDump: dumpWritten,
-        resolvedUpstreamId,
-        ttftMs,
-      });
+    } finally {
+      // Any files adopted into `owned` by `put()` are unaffected; unreferenced
+      // staged files (e.g. an aborted mid-upload exchange or a failed `put()`)
+      // are retired and deleted immediately.
+      await this.session?.discard().catch(() => {});
     }
   }
 
   private async insertRequestLog(args: {
-    readonly recordId: string;
     readonly completedAt: number;
     readonly status: number | null;
     readonly streamed: boolean;
@@ -497,12 +618,12 @@ export class DumpAccumulator {
       runtimeLocation: config.runtimeLocation,
       ...(this.upstreamRequestId !== null ? { upstreamRequestId: this.upstreamRequestId } : {}),
       ...(failoverAttempts.length > 0 ? { failoverAttempts } : {}),
-      requestBytes: this.requestSnapshot.bodyByteLength,
+      requestBytes: this.requestByteLength,
       responseBytes: args.payloadBytes,
     };
 
     const record: RequestLogRecord = {
-      id: args.recordId,
+      id: this.recordId,
       startedAt: this.startedAt,
       createdAt: args.completedAt,
       userId: config.userId,
@@ -538,7 +659,8 @@ export class DumpAccumulator {
 
   // --- private: persist ---
 
-  private async buildTranslatedUpstreamView(): Promise<StoredDumpUpstreamResponse | undefined> {
+  private buildTranslatedUpstreamView(): StoredDumpUpstreamResponse | undefined {
+    // Native turns omit `record.response.upstream` and keep `meta.targetApi` null.
     if (this.upstreamTargetApi === null) return undefined;
 
     if (this.upstreamApiErrorEnvelope !== null) {
@@ -547,7 +669,7 @@ export class DumpAccumulator {
         headers: this.upstreamApiErrorEnvelope.headers,
         body: this.upstreamApiErrorEnvelope.body === null
           ? { type: 'none' }
-          : { type: 'bytes', body: this.upstreamApiErrorEnvelope.body },
+          : { type: 'bytes', body: { kind: 'bytes', bytes: this.upstreamApiErrorEnvelope.body } },
       };
     }
 
@@ -567,11 +689,12 @@ export class DumpAccumulator {
     }
 
     if (winningResponse !== null) {
-      const bytes = await readStreamBytes(winningResponse.body.open());
       return {
         status: winningResponse.status,
         headers: winningResponse.headers,
-        body: bytes.byteLength > 0 ? { type: 'bytes', body: bytes } : { type: 'none' },
+        body: isBlobEmpty(winningResponse.body)
+          ? { type: 'none' }
+          : { type: 'bytes', body: winningResponse.body },
       };
     }
 

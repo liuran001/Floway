@@ -52,17 +52,119 @@ const fatalUtf8Decoder = new TextDecoder('utf-8', { fatal: true });
 const forgivingUtf8Decoder = new TextDecoder();
 const EMPTY_BYTES = new Uint8Array(0);
 
-// Inbound body bytes read once at the HTTP host boundary so both payload
-// parsing and dump archival observe the exact same buffer. `streamError`
-// surfaces a client mid-upload abort as a non-null message for dump metadata.
+const formatStreamError = (err: unknown): string => {
+  const msg = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim();
+  return msg.length > 500 ? `${msg.slice(0, 497)}…` : msg;
+};
+
+const createTextBodyDecoder = () => {
+  const parts: string[] = [];
+  const fatal = new TextDecoder('utf-8', { fatal: true });
+  let forgiving: TextDecoder | null = null;
+  return {
+    push(chunk: Uint8Array): void {
+      if (chunk.byteLength === 0) return;
+      if (forgiving === null) {
+        try {
+          const decoded = fatal.decode(chunk, { stream: true });
+          if (decoded.length > 0) parts.push(decoded);
+          return;
+        } catch {
+          forgiving = new TextDecoder('utf-8', { ignoreBOM: parts.length > 0 });
+        }
+      }
+      const decoded = forgiving.decode(chunk, { stream: true });
+      if (decoded.length > 0) parts.push(decoded);
+    },
+    finish(): { readonly text: string; readonly validUtf8: boolean } {
+      if (forgiving === null) {
+        try {
+          const tail = fatal.decode();
+          if (tail.length > 0) parts.push(tail);
+        } catch {
+          forgiving = new TextDecoder('utf-8', { ignoreBOM: parts.length > 0 });
+          parts.push('\uFFFD');
+        }
+      } else {
+        const tail = forgiving.decode();
+        if (tail.length > 0) parts.push(tail);
+      }
+      const text = parts.join('');
+      parts.length = 0;
+      return { text, validUtf8: forgiving === null };
+    },
+  };
+};
+
+const parseDecodedTextBody = (text: string, validUtf8: boolean): HttpRequestBody => {
+  if (!validUtf8) return { kind: 'text', text };
+  const trimmed = text.trim();
+  if (trimmed.length > 0) {
+    try {
+      return { kind: 'json', value: parseJSONWithRawNumbers(trimmed) };
+    } catch {
+      // Malformed JSON falls through to text so endpoints emit protocol-native 400 errors.
+    }
+  }
+  return { kind: 'text', text };
+};
+
+// Reads a full inbound HTTP body into a Uint8Array (used for multipart
+// payloads that require contiguous boundary scanning). `streamError` surfaces
+// a client mid-upload abort as a non-null message for dump metadata.
 const readRequestBody = async (c: Context): Promise<{ bytes: Uint8Array; readonly streamError: string | null }> => {
   if (c.req.raw.body === null) return { bytes: new Uint8Array(), streamError: null };
   try {
     return { bytes: new Uint8Array(await c.req.raw.arrayBuffer()), streamError: null };
   } catch (err) {
-    const msg = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim();
-    return { bytes: new Uint8Array(), streamError: msg.length > 500 ? `${msg.slice(0, 497)}…` : msg };
+    return { bytes: new Uint8Array(), streamError: formatStreamError(err) };
   }
+};
+
+// Streams non-multipart inbound bodies in a single pass into incremental UTF-8
+// decoding and `DumpAccumulator`'s inbound request handle so large payloads
+// spill straight to storage before JSON parsing begins.
+const readAndParseInboundHttpBody = async (
+  c: Context,
+  dump: DumpAccumulator | null,
+): Promise<HttpRequestBody> => {
+  if (c.req.raw.body === null) return { kind: 'none' };
+
+  const contentType = c.req.raw.headers.get('content-type');
+  if (contentType !== null && isMultipartFormDataMediaType(contentType)) {
+    const { bytes, streamError } = await readRequestBody(c);
+    await dump?.captureRequestBytes(bytes, contentType, streamError);
+    return await parseHttpRequestBody(bytes, contentType);
+  }
+
+  const requestDump = dump?.beginRequestBody(contentType ?? '') ?? null;
+  const reader = c.req.raw.body.getReader();
+  const decoder = createTextBodyDecoder();
+  let bodyByteLength = 0;
+
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value.byteLength === 0) continue;
+      bodyByteLength += value.byteLength;
+      decoder.push(value);
+      await requestDump?.write(value);
+    }
+  } catch (err) {
+    await requestDump?.fail(err, formatStreamError(err));
+    return { kind: 'none' };
+  } finally {
+    reader.releaseLock();
+  }
+
+  // Finish dump upload before joining the decoded string and parsing JSON so
+  // compression/upload buffers and parsed JS graphs never coexist in RAM.
+  await requestDump?.finish(bodyByteLength);
+
+  if (bodyByteLength === 0) return { kind: 'none' };
+  const { text, validUtf8 } = decoder.finish();
+  return parseDecodedTextBody(text, validUtf8);
 };
 
 const fileToUploadedFile = async (file: File): Promise<UploadedFile> => ({
@@ -112,16 +214,7 @@ export const parseHttpRequestBody = async (
     return { kind: 'text', text: forgivingUtf8Decoder.decode(bytes) };
   }
 
-  const trimmed = text.trim();
-  if (trimmed.length > 0) {
-    try {
-      return { kind: 'json', value: parseJSONWithRawNumbers(trimmed) };
-    } catch {
-      // Malformed JSON falls through to text so endpoints emit protocol-native 400 errors.
-    }
-  }
-
-  return { kind: 'text', text };
+  return parseDecodedTextBody(text, true);
 };
 
 const FLOWAY_AUTH_HEADERS = [
@@ -219,15 +312,18 @@ const submitDumpWrite = (
   waitUntil(tracked);
 };
 
-const submitRequestLogAbort = (
+const submitAborted = (
   dump: DumpAccumulator,
   drainHost: () => Promise<void>,
   waitUntil: BackgroundScheduler,
 ): void => {
-  if (!dump.requestLogEnabled) return;
   const tracked = (async () => {
     await drainHost();
-    await dump.writeAborted(499);
+    try {
+      await dump.writeAborted(499);
+    } finally {
+      await dump.discard();
+    }
   })().catch(error => {
     console.error('[request-log] abort write failed:', error);
     throw error;
@@ -240,15 +336,60 @@ const launchInboundHttpCall = async (
   host: ReturnType<typeof createHostScope>,
   entry: CompiledPipeline<InboundHttpRequest, InboundHttpResponse, GatewayServices>,
   c: AuthedContext,
-  requestBody: { bytes: Uint8Array; readonly streamError: string | null },
-  services: GatewayServices,
-): Promise<{ readonly call: Promise<InboundHttpResponse> }> => {
-  // Inbound body bytes and parsed payloads must be constructed and released
-  // inside this inner frame so `servePipelineHttp` retains only the `call`
-  // handle across `await call`, keeping request buffers eligible for GC.
-  const rawBytes: Uint8Array | null = c.req.raw.body === null ? null : requestBody.bytes;
-  requestBody.bytes = EMPTY_BYTES;
-  const parsedBody = await parseHttpRequestBody(rawBytes, c.req.raw.headers.get('content-type'));
+  auth: GatewayAuth,
+  startedAt: number,
+  runtimeLocation: ReturnType<typeof getRuntimeLocation>,
+  bindings: ReturnType<typeof gatewayRuntimeBindingsFromContext>,
+  withUpstreamKind: GatewayServices['withUpstreamKind'],
+): Promise<{
+  readonly call: Promise<InboundHttpResponse>;
+  readonly dump: DumpAccumulator | null;
+}> => {
+  // Inbound body reading, dump staging, and JSON parsing stay inside this inner
+  // frame so `servePipelineHttp` retains only `{ call, dump }` across `await call`,
+  // keeping raw strings and parsed payloads eligible for GC immediately.
+  const siteSettings = await bindings.repo.siteSettings.get();
+  const requestLogEnabled = siteSettings.requestLogs.enabled;
+  const capturePayloads = auth.apiKey.dumpRetentionSeconds !== null;
+  const dump = !capturePayloads && !requestLogEnabled
+    ? null
+    : new DumpAccumulator(
+        auth.apiKey,
+        {
+          method: c.req.method,
+          path: c.req.path,
+          headers: capturePayloads ? webHeaderPairs(c.req.raw.headers) : [],
+        },
+        null,
+        startedAt,
+        {
+          repo: bindings.repo,
+          dumpStore: bindings.dumpStore,
+          dumpBroker: bindings.dumpBroker,
+          capturePayloads,
+          requestLog: requestLogEnabled
+            ? {
+                enabled: true,
+                userId: auth.user.id,
+                operation: operationForPath(c.req.path),
+                runtimeLocation,
+                clientIp: siteSettings.requestLogs.recordIp ? getClientIp(c) : null,
+              }
+            : null,
+        },
+      );
+
+  const parsedBody = await readAndParseInboundHttpBody(c, dump);
+
+  const services = createGatewayServices({
+    auth,
+    startedAt,
+    runtimeLocation,
+    bindings,
+    dump,
+    ...(withUpstreamKind !== undefined ? { withUpstreamKind } : {}),
+  });
+
   return {
     call: host.run(entry, {
       'inbound.http.url': c.req.url,
@@ -256,6 +397,7 @@ const launchInboundHttpCall = async (
       'inbound.http.headers': stripFlowayAuthHeaders(headersFromWebHeaders(c.req.raw.headers)),
       'inbound.http.body': parsedBody,
     }, services),
+    dump,
   };
 };
 
@@ -268,7 +410,6 @@ export const servePipelineHttp = async (
   },
 ): Promise<Response> => {
   const startedAt = Date.now();
-  const requestBody = await readRequestBody(c);
   const apiKey = apiKeyFromContext(c);
   const user = userFromContext(c);
   const auth: GatewayAuth = {
@@ -280,52 +421,9 @@ export const servePipelineHttp = async (
   const bindings = gatewayRuntimeBindingsFromContext(c);
   const waitUntil = backgroundSchedulerFromContext(c);
   const runtimeLocation = getRuntimeLocation(c.req.raw);
-  const siteSettings = await bindings.repo.siteSettings.get();
-  const requestLogEnabled = siteSettings.requestLogs.enabled;
-  const capturePayloads = apiKey.dumpRetentionSeconds !== null;
-
-  const dump = !capturePayloads && !requestLogEnabled
-    ? null
-    : new DumpAccumulator(
-        apiKey,
-        {
-          method: c.req.method,
-          path: c.req.path,
-          headers: capturePayloads ? webHeaderPairs(c.req.raw.headers) : [],
-          bodyByteLength: requestBody.bytes.byteLength,
-          streamError: requestBody.streamError,
-        },
-        capturePayloads ? requestBody.bytes : EMPTY_BYTES,
-        startedAt,
-        {
-          repo: bindings.repo,
-          dumpStore: bindings.dumpStore,
-          dumpBroker: bindings.dumpBroker,
-          capturePayloads,
-          requestLog: requestLogEnabled
-            ? {
-                enabled: true,
-                userId: user.id,
-                operation: operationForPath(c.req.path),
-                runtimeLocation,
-                clientIp: siteSettings.requestLogs.recordIp ? getClientIp(c) : null,
-              }
-            : null,
-        },
-      );
-
   const withUpstreamKind = options.withUpstreamKind === undefined
     ? undefined
     : <T>(kind: string, fn: () => Promise<T>) => options.withUpstreamKind!(kind, bindings, fn);
-
-  const services = createGatewayServices({
-    auth,
-    startedAt,
-    runtimeLocation,
-    bindings,
-    dump,
-    ...(withUpstreamKind !== undefined ? { withUpstreamKind } : {}),
-  });
 
   const inboundSignal = c.req.raw.signal;
   const host = createHostScope({
@@ -333,7 +431,16 @@ export const servePipelineHttp = async (
     waitUntil,
   });
 
-  const { call } = await launchInboundHttpCall(host, options.entry, c, requestBody, services);
+  const { call, dump } = await launchInboundHttpCall(
+    host,
+    options.entry,
+    c,
+    auth,
+    startedAt,
+    runtimeLocation,
+    bindings,
+    withUpstreamKind,
+  );
 
   let res: InboundHttpResponse;
   try {
@@ -345,7 +452,7 @@ export const servePipelineHttp = async (
     // Client disconnect before response headers: terminate cleanly without
     // synthesizing a panic response or archiving a panic dump.
     if (inboundSignal.aborted) {
-      if (dump !== null) submitRequestLogAbort(dump, () => host.drainBackground(), waitUntil);
+      if (dump !== null) submitAborted(dump, () => host.drainBackground(), waitUntil);
       return new Response(null, { status: 499 });
     }
 
@@ -390,7 +497,7 @@ export const servePipelineHttp = async (
     // resources (including an unopened SSE stream) in abort-first order.
     host.cancel(call);
     host.close();
-    if (dump !== null) submitRequestLogAbort(dump, () => host.drainBackground(), waitUntil);
+    if (dump !== null) submitAborted(dump, () => host.drainBackground(), waitUntil);
     return new Response(null, { status: 499 });
   }
 
@@ -462,6 +569,7 @@ export const servePipelineHttp = async (
         rawCaptured: captureResponsePayloads,
         streamed: true,
         bytes,
+        encoding: 'utf8',
         payloadBytes: totalBytes,
         streamError,
       }, () => host.drainBackground(), waitUntil);

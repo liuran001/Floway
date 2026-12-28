@@ -30,6 +30,7 @@ import {
 } from '../components/requests/request-logs-toolbar';
 import { useTranslation } from '../i18n/translation';
 import { loadPage } from '../page-data';
+import { ensureUpstreamKindsResolved } from '../upstreams';
 import { usePageData } from '../use-page-data';
 import type { Route } from './+types/dashboard-monitor-requests';
 import { dashboardWorkspaceHandle } from './dashboard-route-handle';
@@ -211,9 +212,18 @@ export const shouldRevalidate = ({
   return false;
 };
 
+const ensureRecordKindsResolved = (records: readonly RequestLogListItem[]): Promise<void> =>
+  ensureUpstreamKindsResolved(records.flatMap(record => (record.upstream ? [record.upstream.kind] : [])));
+
+const fetchResolvedRequestLogs: typeof fetchRequestLogs = async query => {
+  const result = await fetchRequestLogs(query);
+  if (result.data) await ensureRecordKindsResolved(result.data.records);
+  return result;
+};
+
 const loadPageData = async (baseQuery: ReturnType<typeof buildApiQuery>, page: number, pageSize: RequestLogPageSize, nowMs: number): Promise<LoaderData> => {
   const [listResult, statsResult] = await Promise.all([
-    fetchRequestLogs({ ...baseQuery, page, limit: pageSize, include_facets: true }),
+    fetchResolvedRequestLogs({ ...baseQuery, page, limit: pageSize, include_facets: true }),
     fetchRequestLogStats(baseQuery),
   ]);
   return {
@@ -239,7 +249,10 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise
   const pageSize = parsePageSize(url.searchParams.get('limit'));
   const nowMs = Date.now();
   const baseQuery = buildApiQuery(filters, nowMs);
-  return await loadPage(request, () => loadPageData(baseQuery, page, pageSize, nowMs), { stored: true });
+  const data = await loadPage(request, () => loadPageData(baseQuery, page, pageSize, nowMs), { stored: true });
+  // Kept data may be from a visit whose plugins this page load has not loaded.
+  await ensureRecordKindsResolved(data.records);
+  return data;
 }
 
 export default function DashboardMonitorRequests({ loaderData: shownData }: Route.ComponentProps) {
@@ -418,7 +431,7 @@ export default function DashboardMonitorRequests({ loaderData: shownData }: Rout
     const nowMs = Date.now();
     const baseQuery = buildApiQuery(effectiveFilters, nowMs);
     const [listResult, statsResult] = await Promise.all([
-      fetchRequestLogs({ ...baseQuery, page: state.page, limit: state.pageSize, include_facets: true }),
+      fetchResolvedRequestLogs({ ...baseQuery, page: state.page, limit: state.pageSize, include_facets: true }),
       fetchRequestLogStats(baseQuery),
     ]);
     setRefreshing(false);
@@ -444,7 +457,7 @@ export default function DashboardMonitorRequests({ loaderData: shownData }: Rout
       page: targetPage,
       limit: targetPageSize,
     });
-    const result = await fetchRequestLogs(baseQuery);
+    const result = await fetchResolvedRequestLogs(baseQuery);
     setLoadingPage(false);
     if (result.error) {
       setState(current => ({ ...current, error: result.error.message }));

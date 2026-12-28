@@ -20,7 +20,6 @@ import { useTranslation } from '../i18n/translation';
 import { forgetPages } from '../page-data';
 import { preloadPagesWhenIdle } from '../page-files';
 import { keepPagesReady, prefetchPointedLinks } from '../page-prefetch';
-import { ensureWebPluginsSynced } from '../plugins/loader';
 import '../upstreams';
 import { useAuthStore } from '../stores/auth-store';
 import type { Route } from './+types/dashboard';
@@ -113,20 +112,16 @@ const startOverIfChanged = async (remembered: AuthUser, confirmation: Promise<Au
 
 export async function clientLoader() {
   requireDashboardSession();
-  const pluginsPromise = ensureWebPluginsSynced();
   const remembered = useAuthStore.getState().session;
   const confirmation = useAuthStore.getState().refresh();
   if (remembered?.token === getSessionToken()) {
     void startOverIfChanged(remembered.user, confirmation);
-    await pluginsPromise;
     return null;
   }
   const user = await confirmation;
   if (user) {
-    await pluginsPromise;
     return null;
   }
-  pluginsPromise.catch(() => {});
   const error = useAuthStore.getState().error;
   if (error) throw new Error(error.message, { cause: error });
   throw redirect('/');

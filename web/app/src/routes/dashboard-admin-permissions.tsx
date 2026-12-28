@@ -1,6 +1,6 @@
 import type { ShouldRevalidateFunctionArgs } from 'react-router';
 
-import { loadPermissionsData, unloadedPermissionsData } from '../components/access-control/data';
+import { loadPermissionsData, resolvePermissionsKinds, unloadedPermissionsData } from '../components/access-control/data';
 import { PermissionsWorkspace } from '../components/access-control/workspace';
 import { loadPage } from '../page-data';
 import { usePageData } from '../use-page-data';
@@ -9,7 +9,10 @@ import { requireDashboardPermissions } from './guards';
 
 export async function clientLoader({ request }: Pick<Route.ClientLoaderArgs, 'request'>) {
   const user = await requireDashboardPermissions();
-  return await loadPage(request, async () => ({ ...await loadPermissionsData(unloadedPermissionsData), admin: user.isAdmin }), { stored: true });
+  const data = await loadPage(request, async () => ({ ...await loadPermissionsData(unloadedPermissionsData), admin: user.isAdmin }), { stored: true });
+  // Kept data may be from a visit whose plugins this page load has not loaded.
+  await resolvePermissionsKinds(data);
+  return data;
 }
 
 export const shouldRevalidate = ({ currentUrl, nextUrl, defaultShouldRevalidate }: ShouldRevalidateFunctionArgs) =>

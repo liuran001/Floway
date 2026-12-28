@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { abortOptions, api, callApi } from '../../api/client';
 import { fetchRequestLogDetail } from '../../api/request-logs';
 import { useTranslation } from '../../i18n/translation';
+import { ensureUpstreamKindsResolved } from '../../upstreams';
 import { UpstreamBadge } from '../upstreams/upstream-kind-badge';
 import { RequestDetailPanel } from './detail';
 import { formatUsdCost } from './request-logs-stats';
@@ -144,7 +145,8 @@ export function RequestLogDrawer({
   useEffect(() => {
     if (recordId === null) return;
     const controller = new AbortController();
-    void fetchRequestLogDetail(recordId, controller.signal).then(res => {
+    void fetchRequestLogDetail(recordId, controller.signal).then(async res => {
+      if (res.data?.upstream) await ensureUpstreamKindsResolved([res.data.upstream.kind]);
       if (controller.signal.aborted) return;
       setDetailState({
         id: recordId,

@@ -19,28 +19,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('the page opens with the remembered account and starts over when the gateway answers for other rights', async () => {
+test('the page opens with the remembered account, syncs no web plugins, and starts over when the gateway answers for other rights', async () => {
   const reload = vi.fn();
   vi.stubGlobal('location', { origin: 'http://localhost', reload });
   useAuthStore.getState().primeFromLogin({
     token: 'session',
     user: { id: 2, username: 'alice', isAdmin: false, canViewPermissions: false, canViewUpstreams: false, preferences: { ...defaultUserPreferences } },
   });
+  const requestedPaths: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const pathname = new URL(String(input), 'http://localhost').pathname;
-    if (pathname === '/api/plugins/web-runtime') {
-      return Response.json({ plugins: [] });
+    requestedPaths.push(pathname);
+    if (pathname === '/auth/me') {
+      return Response.json({
+        user: { id: 2, username: 'alice', isAdmin: false, canViewPermissions: true, canViewUpstreams: true, preferences: { ...defaultUserPreferences } },
+        viaApiKey: false,
+        apiKey: null,
+      });
     }
-    return Response.json({
-      user: { id: 2, username: 'alice', isAdmin: false, canViewPermissions: true, canViewUpstreams: true, preferences: { ...defaultUserPreferences } },
-      viaApiKey: false,
-      apiKey: null,
-    });
+    throw new Error(`Unexpected dashboard layout fetch: ${pathname}`);
   }));
 
   await expect(clientLoader()).resolves.toBeNull();
   await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
   expect(useAuthStore.getState().session?.user.canViewUpstreams).toBe(true);
+  expect(requestedPaths).toEqual(['/auth/me']);
 
   await expect(clientLoader()).resolves.toBeNull();
   await useAuthStore.getState().refresh();

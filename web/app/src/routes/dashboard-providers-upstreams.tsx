@@ -27,6 +27,7 @@ import { useTranslation } from '../i18n/translation';
 import { loadPage } from '../page-data';
 import { keepPagesReady } from '../page-prefetch';
 import {
+  ensureAllUpstreamPluginsLoaded,
   ensureUpstreamKindsResolved,
   localizedUpstreamKindLabel,
   useCreatableUpstreamRegistrations,
@@ -171,8 +172,14 @@ interface ReorderPlan {
 const upstreamEditorPath = (record: ListedUpstreamRecord) => `/dashboard/providers/upstreams/${encodeURIComponent(record.id)}`;
 const upstreamCopyPath = (record: ListedUpstreamRecord) => `/dashboard/providers/upstreams/${encodeURIComponent(record.id)}/copy`;
 
-const loadPageData = async (signal?: AbortSignal): Promise<LoaderData> => {
-  const upstreamsResult = await callApi(() => api.api.upstreams.$get(undefined, abortOptions(signal)));
+const loadPageData = async (
+  signal?: AbortSignal,
+  options?: { readonly includeCreatablePlugins?: boolean },
+): Promise<LoaderData> => {
+  const [upstreamsResult] = await Promise.all([
+    callApi(() => api.api.upstreams.$get(undefined, abortOptions(signal))),
+    options?.includeCreatablePlugins === true ? ensureAllUpstreamPluginsLoaded() : Promise.resolve(),
+  ]);
   const upstreams = upstreamsResult.data?.sort(compareUpstreams) ?? null;
   if (upstreams !== null) {
     await ensureUpstreamKindsResolved(upstreams.map(record => record.kind));
@@ -186,8 +193,8 @@ const loadPageData = async (signal?: AbortSignal): Promise<LoaderData> => {
 export const handle = dashboardSubpageHandle('/dashboard/providers/upstreams');
 
 export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<LoaderData> {
-  await requireDashboardUser();
-  return await loadPage(request, loadPageData);
+  const user = await requireDashboardUser();
+  return await loadPage(request, () => loadPageData(undefined, { includeCreatablePlugins: user.isAdmin }));
 }
 
 // The page strips the missing-upstream flag from the search after announcing

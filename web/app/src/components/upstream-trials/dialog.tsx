@@ -54,7 +54,7 @@ const TrialRow = memo(function TrialRow({ onSelect, selected, target }: {
     kind === 'generation' ? null : t(`models.editor.kindValue.${kind}`),
     trial === null ? t('upstreams.trial.untestable') : trial === 'image' ? t('upstreams.trial.makesImage') : null,
     enabled ? null : t('upstreams.trial.disabled'),
-  ].filter(part => part !== null).join(' · ');
+  ].filter(part => part !== null).join(', ');
   return <div className="flex min-h-11 items-center gap-2 border-0 border-t border-solid border-fui-divider py-1.5 [contain-intrinsic-height:auto_44px] [content-visibility:auto]" role="listitem">
     {onSelect !== null && <Checkbox
       aria-label={t('upstreams.trial.select', { name })}
@@ -67,7 +67,7 @@ const TrialRow = memo(function TrialRow({ onSelect, selected, target }: {
       <Text block size={300}>{name}</Text>
       {about !== '' && <Text block className="text-fui-fg3" size={200}>{about}</Text>}
       {failure !== null && <Text block className={`${dangerText} whitespace-pre-wrap`} size={200}>
-        {[failure.status === null ? null : `HTTP ${failure.status}`, failure.error].filter(part => part !== null).join(' · ')}
+        {[failure.status === null ? null : `HTTP ${failure.status}`, failure.error].filter(part => part !== null).join(': ')}
       </Text>}
     </div>
     <span className="flex-none"><TrialStatus trialKey={target.key} /></span>

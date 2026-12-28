@@ -286,7 +286,7 @@ export default function DashboardIndex({ loaderData: shownData }: Route.Componen
       })
     : NO_READING;
   const tokenSubtext = stats && stats.totalCacheReadTokens > 0
-    ? `${tokenBreakdownText} · ${t('overview.kpi.cacheRead', { count: formatCompactCount(stats.totalCacheReadTokens, locale) })}`
+    ? `${tokenBreakdownText} (${t('overview.kpi.cacheRead', { count: formatCompactCount(stats.totalCacheReadTokens, locale) })})`
     : tokenBreakdownText;
 
   return (
@@ -348,7 +348,7 @@ export default function DashboardIndex({ loaderData: shownData }: Route.Componen
           label={t('overview.kpi.requests')}
           subtext={
             errorRequests > 0
-              ? `${t('overview.kpi.successRate', { rate: successRate })} · ${t('overview.kpi.failedCount', { count: formatCount(errorRequests, locale) })}`
+              ? `${t('overview.kpi.successRate', { rate: successRate })} (${t('overview.kpi.failedCount', { count: formatCount(errorRequests, locale) })})`
               : t('overview.kpi.successRate', { rate: successRate })
           }
           value={stats ? formatCount(totalRequests, locale) : NO_READING}

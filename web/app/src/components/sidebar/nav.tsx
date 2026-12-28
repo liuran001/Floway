@@ -5,8 +5,8 @@ import {
   PanelLeftExpandRegular,
   ShareIos20Color,
 } from '@fluentui/react-icons';
-import { useId, useRef } from 'react';
-import type { MouseEventHandler } from 'react';
+import { useId, useRef, useState } from 'react';
+import type { MouseEventHandler, ReactElement } from 'react';
 import { useLinkClickHandler, useLocation, useNavigation } from 'react-router';
 
 import type { AuthUser } from '../../api/auth';
@@ -44,6 +44,7 @@ const useStyles = makeStyles({
   // https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/NavigationView/NavigationView_themeresources.xaml#L604-L616
   // https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/NavigationView/NavigationViewItemPresenter.cpp#L286-L290
   item: {
+    alignItems: 'center',
     gap: '12px',
     minHeight: '36px',
     overflow: 'hidden',
@@ -51,115 +52,128 @@ const useStyles = makeStyles({
     paddingLeft: '12px',
     paddingRight: '14px',
     paddingTop: '8px',
-    whiteSpace: 'nowrap',
   },
-  // Compact pane keeps the 20px glyph at left: 12px inside the 44px rail slot
-  // (12 + 20 + 12 = 44), so icons stay anchored with zero horizontal jump
-  // while the sidebar width transitions.
-  itemCollapsed: {
-    gap: 0,
-    paddingLeft: '12px',
-    paddingRight: '12px',
-  },
+  // The label keeps its expanded line width (pane width less 78px: 20px list
+  // padding, 12px item padding, 20px icon, 12px gap, 14px trailing padding;
+  // 320px in the overlay drawer) so collapsing does not reflow lines. Instead
+  // of snapping white-space on frame 0, max-height eases a two-line label back
+  // to a single 36px row over the 200ms slide while opacity fades out in the
+  // first half.
   itemLabel: {
-    display: 'inline-block',
-    maxWidth: '200px',
+    display: 'block',
+    flexShrink: 0,
+    maxHeight: '44px',
+    maxWidth: 'calc(var(--floway-sidebar-width, 320px) - 78px)',
     opacity: 1,
     overflow: 'hidden',
     textOverflow: 'ellipsis',
-    transitionDuration: 'var(--winui-expand-animation-duration)',
-    transitionProperty: 'opacity, max-width',
-    transitionTimingFunction: 'var(--winui-control-fast-out-slow-in-easing)',
-    whiteSpace: 'nowrap',
+    transitionDelay: '0ms, calc(var(--winui-split-view-inline-duration) * 0.25)',
+    transitionDuration: 'var(--winui-split-view-inline-duration), calc(var(--winui-split-view-inline-duration) * 0.75)',
+    transitionProperty: 'max-height, opacity',
+    transitionTimingFunction: 'var(--winui-split-view-inline-easing)',
     '@media (prefers-reduced-motion: reduce)': {
+      transitionDelay: '0ms',
       transitionDuration: 'var(--winui-reduced-motion-duration)',
     },
   },
   itemLabelCollapsed: {
-    maxWidth: 0,
+    maxHeight: '20px',
     opacity: 0,
-    transitionDuration: 'var(--winui-collapse-animation-duration)',
+    transitionDelay: '0ms, 0ms',
+    transitionDuration: 'var(--winui-split-view-inline-duration), calc(var(--winui-split-view-inline-duration) / 2)',
   },
-  header: {
+  // Preserves the Windows 11 Settings spacious brand header in the open pane
+  // (intentional departure from NavigationView's top-left PaneToggleButton).
+  // The toggle button glides on a compositor transform aligned with the 200ms
+  // pane clip: flush with the nav items' right edge when open (openWidth - 10)
+  // and centered over the 44x36 rail slot (x = 10..54) when collapsed.
+  // https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/NavigationView/NavigationView.xaml#L186-L202
+  collapsibleHeader: {
     paddingBottom: '16px',
     paddingLeft: '20px',
-    paddingRight: '20px',
+    paddingRight: '10px',
     paddingTop: '16px',
-    transitionDuration: 'var(--winui-expand-animation-duration)',
-    transitionProperty: 'padding',
-    transitionTimingFunction: 'var(--winui-control-fast-out-slow-in-easing)',
-    '@media (prefers-reduced-motion: reduce)': {
-      transitionDuration: 'var(--winui-reduced-motion-duration)',
-    },
-  },
-  headerCollapsed: {
-    paddingLeft: '16px',
-    paddingRight: '16px',
-    transitionDuration: 'var(--winui-collapse-animation-duration)',
+    position: 'relative',
   },
   logoSlot: {
     display: 'flex',
-    flexGrow: 1,
-    flexShrink: 1,
-    marginRight: '8px',
-    maxWidth: '280px',
+    flexShrink: 0,
+    maxWidth: 'calc(var(--floway-sidebar-width, 320px) - 82px)',
     minWidth: 0,
     opacity: 1,
     overflow: 'hidden',
-    transitionDuration: 'var(--winui-expand-animation-duration)',
-    transitionProperty: 'max-width, opacity, margin-right',
-    transitionTimingFunction: 'var(--winui-control-fast-out-slow-in-easing)',
+    transitionDelay: 'calc(var(--winui-split-view-inline-duration) / 2)',
+    transitionDuration: 'calc(var(--winui-split-view-inline-duration) / 2)',
+    transitionProperty: 'opacity',
+    transitionTimingFunction: 'var(--winui-split-view-inline-easing)',
     '@media (prefers-reduced-motion: reduce)': {
+      transitionDelay: '0ms',
       transitionDuration: 'var(--winui-reduced-motion-duration)',
     },
   },
   logoSlotCollapsed: {
-    flexGrow: 0,
-    marginRight: 0,
-    maxWidth: 0,
     opacity: 0,
     pointerEvents: 'none',
-    transitionDuration: 'var(--winui-collapse-animation-duration)',
+    transitionDelay: '0ms',
   },
+  toggleSlot: {
+    left: '10px',
+    position: 'absolute',
+    top: '50%',
+    transform: 'translate(calc(var(--floway-sidebar-width, 260px) - 64px), -50%)',
+    transitionDuration: 'var(--winui-split-view-inline-duration)',
+    transitionProperty: 'transform',
+    transitionTimingFunction: 'var(--winui-split-view-inline-easing)',
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: 'var(--winui-reduced-motion-duration)',
+    },
+  },
+  toggleSlotCollapsed: {
+    transform: 'translate(0px, -50%)',
+  },
+  // Matches the 44x36 hit box of every collapsed nav item below so hover and
+  // focus visuals share the same column edges (x = 10..54), the way
+  // PaneToggleButtonWidth/Height match NavigationViewItem in WinUI.
+  // https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/NavigationView/NavigationView_themeresources.xaml#L204-L209
+  toggleButton: {
+    height: '36px',
+    paddingBottom: 0,
+    paddingLeft: 0,
+    paddingRight: 0,
+    paddingTop: 0,
+    width: '44px',
+  },
+  // WinUI's NavigationViewItemHeader collapses to zero height without adding
+  // a separator: opacity fades out in the first 100ms on collapse and fades in
+  // over the second 100ms on expand, matching SplitView's 200ms inline spline.
+  // https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/NavigationView/NavigationView.xaml#L514-L558
   sectionHeaderWrap: {
-    maxHeight: '44px',
-    opacity: 1,
+    height: '36px',
     overflow: 'hidden',
-    transitionDuration: 'var(--winui-expand-animation-duration)',
-    transitionProperty: 'max-height, opacity',
-    transitionTimingFunction: 'var(--winui-control-fast-out-slow-in-easing)',
+    transitionDuration: 'var(--winui-split-view-inline-duration)',
+    transitionProperty: 'height',
+    transitionTimingFunction: 'var(--winui-split-view-inline-easing)',
     '@media (prefers-reduced-motion: reduce)': {
       transitionDuration: 'var(--winui-reduced-motion-duration)',
     },
   },
   sectionHeaderWrapCollapsed: {
-    maxHeight: 0,
-    opacity: 0,
-    transitionDuration: 'var(--winui-collapse-animation-duration)',
+    height: 0,
   },
-  sectionDivider: {
-    backgroundColor: 'var(--winui-divider-stroke-default)',
-    height: '1px',
-    marginBottom: 0,
-    marginLeft: '8px',
-    marginRight: '8px',
-    marginTop: 0,
-    maxHeight: 0,
-    opacity: 0,
-    overflow: 'hidden',
-    transitionDuration: 'var(--winui-collapse-animation-duration)',
-    transitionProperty: 'max-height, opacity, margin-top, margin-bottom',
-    transitionTimingFunction: 'var(--winui-control-fast-out-slow-in-easing)',
+  sectionHeaderText: {
+    opacity: 1,
+    transitionDelay: 'calc(var(--winui-split-view-inline-duration) / 2)',
+    transitionDuration: 'calc(var(--winui-split-view-inline-duration) / 2)',
+    transitionProperty: 'opacity',
+    transitionTimingFunction: 'var(--winui-split-view-inline-easing)',
     '@media (prefers-reduced-motion: reduce)': {
+      transitionDelay: '0ms',
       transitionDuration: 'var(--winui-reduced-motion-duration)',
     },
   },
-  sectionDividerVisible: {
-    marginBottom: '8px',
-    marginTop: '8px',
-    maxHeight: '1px',
-    opacity: 1,
-    transitionDuration: 'var(--winui-expand-animation-duration)',
+  sectionHeaderTextCollapsed: {
+    opacity: 0,
+    transitionDelay: '0ms',
   },
   // ShareIos draws its tray opening upward. Turned a quarter clockwise the
   // arrow leaves to the right, which is the direction a sign-out reads in.
@@ -193,7 +207,7 @@ function SidebarLink({ collapsed = false, icon, label, onNavigate, pending, to }
   const item = (
     <NavItem
       as="a"
-      className={mergeClasses(styles.item, collapsed && styles.itemCollapsed)}
+      className={styles.item}
       data-nav-pending={pending || undefined}
       data-nav-value={to}
       href={to}
@@ -209,9 +223,23 @@ function SidebarLink({ collapsed = false, icon, label, onNavigate, pending, to }
       </span>
     </NavItem>
   );
-  return collapsed
-    ? <Tooltip content={label} positioning="after" relationship="label">{item}</Tooltip>
-    : item;
+  return <RailTooltip collapsed={collapsed} label={label}>{item}</RailTooltip>;
+}
+
+// The tooltip wraps the item in both states and only shows in one. Put around
+// it on collapsing, it would mount every item of the pane anew, and a new
+// element has no label to fade out.
+function RailTooltip({ children, collapsed, label }: { children: ReactElement; collapsed: boolean; label: string }) {
+  const [asked, setAsked] = useState(false);
+  return <Tooltip
+    content={label}
+    onVisibleChange={(_, data) => setAsked(data.visible)}
+    positioning="after"
+    relationship="label"
+    visible={collapsed && asked}
+  >
+    {children}
+  </Tooltip>;
 }
 
 const AccountIcon = accountPage.icon;
@@ -255,7 +283,7 @@ export function Sidebar({
   const signOutLabel = t('auth.logout.label');
   const signOutItem = (
     <NavItem
-      className={mergeClasses(styles.item, collapsed && styles.itemCollapsed)}
+      className={styles.item}
       icon={<ShareIos20Color className={styles.signOutIcon} idPrefix={iconIdPrefix} />}
       value="logout"
     >
@@ -284,58 +312,63 @@ export function Sidebar({
       surfaceMotion={null}
       type="inline"
     >
-      <NavDrawerHeader className={mergeClasses('!bg-transparent', styles.header, collapsed && styles.headerCollapsed)}>
-        <div className="flex items-center min-h-10">
-          <div
-            aria-hidden={collapsed || undefined}
-            className={mergeClasses(styles.logoSlot, collapsed && styles.logoSlotCollapsed)}
-            inert={collapsed}
-          >
-            <FlowayLogo onNavigate={onNavigate} to="/dashboard" />
-          </div>
-          {onNavigate ? (
-            <Button
-              appearance="subtle"
-              aria-label={t('app.navigation.close')}
-              className="flex-none"
-              icon={<DismissRegular />}
-              onClick={onNavigate}
-            />
-          ) : onToggleCollapse ? (
-            <Tooltip
-              content={t(collapsed ? 'app.navigation.expand' : 'app.navigation.collapse')}
-              positioning="after"
-              relationship="label"
+      {onToggleCollapse && !onNavigate ? (
+        <NavDrawerHeader className={mergeClasses('!bg-transparent', styles.collapsibleHeader)}>
+          <div className="flex items-center min-h-11">
+            <div
+              aria-hidden={collapsed || undefined}
+              className={mergeClasses(styles.logoSlot, collapsed && styles.logoSlotCollapsed)}
+              inert={collapsed}
             >
+              <FlowayLogo onNavigate={onNavigate} to="/dashboard" />
+            </div>
+            <div className={mergeClasses(styles.toggleSlot, collapsed && styles.toggleSlotCollapsed)}>
+              <Tooltip
+                content={t(collapsed ? 'app.navigation.expand' : 'app.navigation.collapse')}
+                positioning={collapsed ? 'after' : 'below'}
+                relationship="label"
+              >
+                <Button
+                  appearance="subtle"
+                  aria-expanded={!collapsed}
+                  className={mergeClasses('flex-none', styles.toggleButton)}
+                  icon={collapsed ? <PanelLeftExpandRegular /> : <PanelLeftContractRegular />}
+                  onClick={onToggleCollapse}
+                />
+              </Tooltip>
+            </div>
+          </div>
+        </NavDrawerHeader>
+      ) : (
+        <NavDrawerHeader className="!bg-transparent !px-5 !py-4">
+          <div className="flex items-center min-h-10">
+            <FlowayLogo onNavigate={onNavigate} to="/dashboard" />
+            {onNavigate && (
               <Button
                 appearance="subtle"
-                aria-expanded={!collapsed}
-                className="flex-none"
-                icon={collapsed ? <PanelLeftExpandRegular /> : <PanelLeftContractRegular />}
-                onClick={onToggleCollapse}
+                aria-label={t('app.navigation.close')}
+                className="!ml-auto flex-none"
+                icon={<DismissRegular />}
+                onClick={onNavigate}
               />
-            </Tooltip>
-          ) : null}
-        </div>
-      </NavDrawerHeader>
+            )}
+          </div>
+        </NavDrawerHeader>
+      )}
       <NavDrawerBody className="!bg-transparent overflow-hidden !p-0">
-        <ScrollArea axes="vertical" className="h-full min-h-0" contentClassName="px-[10px]" noTabIndex>
-          <div className="relative" ref={bodyRef}>
+        <ScrollArea axes="vertical" className="h-full min-h-0" contentClassName="px-[10px]" noTabIndex resizesInMotion>
+          <div className="relative" data-sidebar-list-clip="" ref={bodyRef}>
             <NavSelectionIndicator containerRef={bodyRef} inset={NAV_INDICATOR_INSET} otherListIs="below" selectedValue={selectedValue} />
             {visibleGroups.map((group, groupIndex) => (
               <div key={group.labelKey ?? groupIndex}>
-                {groupIndex > 0 && (
-                  <div
-                    aria-hidden="true"
-                    className={mergeClasses(styles.sectionDivider, collapsed && styles.sectionDividerVisible)}
-                  />
-                )}
                 {group.labelKey && (
                   <div
                     aria-hidden={collapsed || undefined}
                     className={mergeClasses(styles.sectionHeaderWrap, collapsed && styles.sectionHeaderWrapCollapsed)}
                   >
-                    <NavSectionHeader>{t(group.labelKey)}</NavSectionHeader>
+                    <div className={mergeClasses(styles.sectionHeaderText, collapsed && styles.sectionHeaderTextCollapsed)}>
+                      <NavSectionHeader>{t(group.labelKey)}</NavSectionHeader>
+                    </div>
                   </div>
                 )}
                 <div className="grid gap-1">
@@ -364,7 +397,7 @@ export function Sidebar({
           https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/NavigationView/NavigationView.xaml#L375
           https://github.com/microsoft/microsoft-ui-xaml/blob/188f602b27cdb47572b28c380e9c087b02e1ccee/controls/dev/NavigationView/NavigationView.cpp#L1585-L1626 */}
       <NavDrawerFooter className="!bg-transparent !gap-y-1 !px-[10px] !py-3">
-        <div className="grid gap-y-1 relative w-full" ref={footerRef}>
+        <div className="grid gap-y-1 relative w-full" data-sidebar-list-clip="" ref={footerRef}>
           <NavSelectionIndicator containerRef={footerRef} inset={NAV_INDICATOR_INSET} otherListIs="above" selectedValue={selectedValue} />
           <SidebarLink
             collapsed={collapsed}
@@ -374,9 +407,7 @@ export function Sidebar({
             pending={pendingValue === accountPage.to}
             to={accountPage.to}
           />
-          {collapsed
-            ? <Tooltip content={signOutLabel} positioning="after" relationship="label">{signOutItem}</Tooltip>
-            : signOutItem}
+          <RailTooltip collapsed={collapsed} label={signOutLabel}>{signOutItem}</RailTooltip>
         </div>
       </NavDrawerFooter>
     </NavDrawer>

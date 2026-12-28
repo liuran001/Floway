@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { expect, test, vi } from 'vitest';
 
@@ -96,4 +97,31 @@ test('brand title links back to overview and closes mobile drawer when clicked',
   fireEvent.click(brandLink);
   expect(onNavigate).toHaveBeenCalledTimes(1);
   expect(router.state.location.pathname).toBe('/dashboard');
+});
+
+test('keeps the same links through a collapse, so that their labels fade instead of being drawn anew', () => {
+  const CollapsibleSidebar = () => {
+    const [collapsed, setCollapsed] = useState(false);
+    return (
+      <Sidebar
+        collapsed={collapsed}
+        onToggleCollapse={() => setCollapsed(value => !value)}
+        user={{
+          id: 2,
+          username: 'operator',
+          isAdmin: false,
+          canViewPermissions: false,
+          canViewUpstreams: true,
+          preferences: { ...defaultUserPreferences },
+        }}
+      />
+    );
+  };
+  renderInApp(<RouterProvider router={createMemoryRouter([{ path: '/', Component: CollapsibleSidebar }])} />);
+
+  const link = screen.getByRole('link', { name: 'Upstreams' });
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+  expect(screen.getByRole('link', { name: 'Upstreams' })).toBe(link);
+  fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+  expect(screen.getByRole('link', { name: 'Upstreams' })).toBe(link);
 });

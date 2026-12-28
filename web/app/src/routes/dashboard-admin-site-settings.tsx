@@ -44,6 +44,7 @@ import {
   OutcomeMessageBar,
   PageHeader,
   Panel,
+  SETTINGS_COLUMN_MAX_WIDTH_CLASS,
   SETTINGS_PAGE_CLASS,
   SETTINGS_SECTION_HEADER_CLASS,
   SectionHeader,
@@ -271,8 +272,8 @@ function DashboardAdminSiteSettings({ loaderData }: Route.ComponentProps) {
   };
 
   return (
-    <section className="dashboard-page max-w-[960px]">
-      <PageHeader title={t('settings.site.title')} />
+    <section className={`dashboard-page ${SETTINGS_COLUMN_MAX_WIDTH_CLASS}`}>
+      <PageHeader className={SETTINGS_COLUMN_MAX_WIDTH_CLASS} title={t('settings.site.title')} />
 
       <div className={SETTINGS_PAGE_CLASS}>
         <div className={SETTINGS_SECTION_HEADER_CLASS}><SectionHeader level={4} title={t('settings.site.general')} /></div>

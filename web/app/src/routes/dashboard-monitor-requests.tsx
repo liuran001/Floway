@@ -489,7 +489,7 @@ export default function DashboardMonitorRequests({ loaderData: shownData }: Rout
     || effectiveFilters.statusFilter !== 'all';
 
   return (
-    <section className={narrow ? 'dashboard-page' : 'flex flex-col h-full min-h-0 gap-3'}>
+    <section className={narrow ? 'dashboard-page' : 'flex flex-col h-full min-h-0 gap-4 min-w-0'}>
       <PageHeader
         actions={
           <ResourceListActions

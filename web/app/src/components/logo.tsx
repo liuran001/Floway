@@ -7,9 +7,11 @@ import { useSiteSettingsStore } from '../stores/site-settings-store';
 import { pageNavigation } from '@floway-dev/web-lib';
 
 export function FlowayLogo({
+  compact = false,
   onNavigate,
   to,
 }: {
+  compact?: boolean | undefined;
   onNavigate?: (() => void) | undefined;
   to?: string | undefined;
 } = {}) {
@@ -17,7 +19,12 @@ export function FlowayLogo({
   const siteName = useSiteSettingsStore(state => state.siteName);
   const content = (
     <>
-      <img alt="" aria-hidden="true" className="block h-11 w-11 shrink-0 ml-[-1.5px]" src={flowayLogoUrl} />
+      <img
+        alt=""
+        aria-hidden="true"
+        className={`block shrink-0 ${compact ? 'h-8 w-8' : 'h-11 w-11'}`}
+        src={flowayLogoUrl}
+      />
       {/* The pane title is NoWrap in WinUI, and this one sits in a pane whose
           width is capped, so an operator-supplied name longer than the pane is
           clipped rather than wrapped onto a second line.
@@ -42,7 +49,7 @@ export function FlowayLogo({
     return (
       <Link
         {...pageNavigation}
-        className="inline-flex items-center min-w-0 gap-2.5 text-fui-fg1 no-underline rounded-md hover:opacity-85 transition-opacity"
+        className="inline-flex items-center min-w-0 gap-2 text-fui-fg1 no-underline rounded-md hover:opacity-85 transition-opacity"
         onClick={handleClick}
         to={to}
       >
@@ -52,7 +59,7 @@ export function FlowayLogo({
   }
 
   return (
-    <div className="inline-flex items-center min-w-0 gap-2.5 text-fui-fg1">
+    <div className="inline-flex items-center min-w-0 gap-2 text-fui-fg1">
       {content}
     </div>
   );

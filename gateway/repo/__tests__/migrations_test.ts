@@ -9,8 +9,10 @@ import { parseOptionOverridesWire } from '@floway-dev/upstream-shared';
 // Migration filenames must start with a unique NNNN_ prefix so lexical order
 // agrees with `wrangler d1 migrations apply`. These collisions predate the
 // guard and are already applied in production, so renaming them would create
-// new migration identities rather than repairing the old ones.
-const KNOWN_DUPLICATE_PREFIXES: ReadonlySet<string> = new Set(['0011', '0025']);
+// new migration identities rather than repairing the old ones. 0123 is shared by
+// the dump record blobs, which other deployments know by that name, and the
+// OAuth login; neither touches what the other does, so either may come first.
+const KNOWN_DUPLICATE_PREFIXES: ReadonlySet<string> = new Set(['0011', '0025', '0123']);
 
 test('every migration file has a unique numeric prefix', () => {
   const byPrefix = new Map<string, string[]>();
